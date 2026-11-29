@@ -1,0 +1,8 @@
+{
+  "name": "space-pilot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Space Pilot: browser game + multiplayer server (no dependencies)",
+  "scripts": { "start": "node server/server.js" },
+  "engines": { "node": ">=18" }
+}
