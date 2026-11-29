@@ -36,7 +36,7 @@
     explorer:{ name: 'Explorer',       desc: 'Planet Scanner Mk2 and a Vacuum Suit.' },
     outlaw:  { name: 'Outlaw',         desc: 'Missile Rack with 12 missiles and 4 contraband. Known as a troublemaker (-30).' },
   };
-  const { ITEMS, RESOURCES, FOUND, UNIQUES } = window.Planets;
+  const { ITEMS, RESOURCES, FOUND, UNIQUES, SPECIALS, SKILLS } = window.Planets;
 
   const WEAPONS = {
     blaster: { name: 'Blaster',     cooldown: 0.32, damage: 1, pellets: 1, speed: 720, spread: 0 },
@@ -55,6 +55,12 @@
     plasmashot:  { name: 'Plasma Shotgun',     cooldown: 0.7,  damage: 2.2, pellets: 7, speed: 760, spread: 0.7, color: '#ff7af0' },
     heavyrep:    { name: 'Heavy Repeater',     cooldown: 0.09, damage: 2.2, pellets: 1, speed: 1050, spread: 0.08, color: '#ffd24a' },
     singularity: { name: 'Singularity Lobber', cooldown: 1.2,  damage: 12, pellets: 1, speed: 430,  spread: 0, splash: 150, color: '#b38cff' },
+    // rare: city elder quests and cave bosses only
+    arcstaff:    { name: 'Arc Caster',     cooldown: 0.22, damage: 2.5, pellets: 1, speed: 1200, spread: 0, pierce: true, color: '#7fe8ff' },
+    cryorifle:   { name: 'Cryo Rifle',     cooldown: 0.28, damage: 4,   pellets: 1, speed: 1400, spread: 0, color: '#bff4ff' },
+    voidbow:     { name: 'Void Bow',       cooldown: 0.6,  damage: 11,  pellets: 1, speed: 1600, spread: 0, pierce: true, color: '#c49bff' },
+    magmacannon: { name: 'Magma Cannon',   cooldown: 0.85, damage: 7,   pellets: 1, speed: 600,  spread: 0, splash: 120, color: '#ff7a2a' },
+    spinegun:    { name: 'Spine Launcher', cooldown: 0.5,  damage: 2.6, pellets: 4, speed: 950,  spread: 0.4, color: '#ffd8b0' },
   };
 
   // ship weapons: slot primary (Space) or secondary (F, uses ammo)
@@ -106,6 +112,9 @@
       relics: [],    // raid artifacts (relics.js)
       fleet: [],     // hired wingmen: { id, name, model, down }
       pilot: { level: 1, xp: 0, total: 0, curve: 2 }, // pilot XP / level (pilot.js) — never lost on death
+      skills: {},       // trainer skills: key -> level (never lost)
+      cityQuests: {},   // city planet id -> elder quest
+      cavesCleared: {}, // planet id -> true once its cave boss is dead
     };
   }
   function load() {
@@ -145,7 +154,7 @@
     fuelCap() { return 3 + 3 * (data.ship.fueltank || 0) + (window.Pilot ? Pilot.fuelBonus() : 0); },
     warpRange() { return [0, 50000, 120000, 250000][data.ship.warpdrive || 0]; },
     // ship gun cooldown multiplier: cannon upgrades (15%/lvl to 3, then 7%), ship model, pilot perks
-    fireRateMult() { const c = data.ship.cannons || 0; return Math.pow(0.85, Math.min(3, c)) * Math.pow(0.93, Math.max(0, c - 3)) * P.model().fire * (window.Pilot ? Pilot.fireMult() : 1) / (window.Relics ? Relics.mult('fire') : 1); },
+    fireRateMult() { const c = data.ship.cannons || 0; return Math.pow(0.85, Math.min(3, c)) * Math.pow(0.93, Math.max(0, c - 3)) * P.model().fire * (window.Pilot ? Pilot.fireMult() : 1) / (window.Relics ? Relics.mult('fire') : 1) / (1 + 0.08 * P.skill('gunnery')); },
 
     // ----- home base: the save point -----
     saveHome() { data.homeSave = clone(Object.fromEntries(SNAP_KEYS.map((k) => [k, data[k]]))); save(); },
@@ -231,7 +240,7 @@
     prepareGalaxy(n, seed) {
       const d = readSlot(n); if (!d || !d.meta) return false;
       seed = seed | 0; if ((d.meta.seed | 0) === seed) return true;
-      const KEYS = ['known', 'looted', 'uniques', 'wormholes', 'wormholeSeen', 'mined', 'bossesDefeated', 'missions', 'leads', 'standing', 'warlords'];
+      const KEYS = ['known', 'looted', 'uniques', 'wormholes', 'wormholeSeen', 'mined', 'bossesDefeated', 'missions', 'leads', 'standing', 'warlords', 'cityQuests', 'cavesCleared'];
       const blank = { missions: [], leads: [] };
       d.galaxies = d.galaxies || {};
       if (d.meta.homeSeed == null) d.meta.homeSeed = d.meta.seed;
@@ -269,7 +278,7 @@
     // ----- cargo -----
     cargoCap() { return Math.max(20, 60 + P.model().cargo) + 40 * data.ship.cargo + (window.Pilot ? Pilot.cargoBonus() : 0) + (window.Relics ? Relics.bonus('cargo') : 0); },
     // the pilot's pack: what your astronaut carries on foot. Load it into the ship to make room.
-    packCap() { return 8 + 6 * (data.ship.pack || 0); },
+    packCap() { return 8 + 6 * (data.ship.pack || 0) + (data.owned.gravgloves ? 8 : 0); },
     packUsed() { return Object.values(data.pack).reduce((a, b) => a + b, 0); },
     addPack(k, n) {
       const add = Math.max(0, Math.min(P.packCap() - P.packUsed(), n));
@@ -306,18 +315,21 @@
 
     // ----- gear -----
     has(k) { return k === 'blaster' || !!data.owned[k]; },
-    drillLevel() { return data.owned.plasma ? 2 : data.owned.drill ? 1 : 0; },
-    canHarvest(resKey) { const t = RESOURCES[resKey].tool; return t === 'hand' || (t === 'lance' ? !!data.owned.thermallance : P.drillLevel() > 0); },
-    pilotMaxHp() { return (window.Relics ? Relics.bonus('pilotHp') : 0) + 100 + (data.owned.armorplate ? 120 : 0) + (data.owned.vest ? 50 : 0) + (data.owned.phasevest ? 100 : 0) + (data.owned.shroud ? 150 : 0); },
-    pilotSpeed() { return 210 * (data.owned.boosters ? 1.3 : 1); },
+    drillLevel() { return data.owned.quantumdrill ? 3 : data.owned.plasma ? 2 : data.owned.drill ? 1 : 0; },
+    skill(k) { return (data.skills && data.skills[k]) || 0; },
+    learnSkill(k) { data.skills = data.skills || {}; data.skills[k] = (data.skills[k] || 0) + 1; save(); },
+    skillCost(k) { return Math.round(1500 * Math.pow(2.5, P.skill(k))); },
+    canHarvest(resKey) { const t = RESOURCES[resKey].tool; return t === 'hand' || (t === 'lance' ? !!(data.owned.thermallance || data.owned.quantumdrill) : P.drillLevel() > 0); },
+    pilotMaxHp() { return (window.Relics ? Relics.bonus('pilotHp') : 0) + 100 + (data.owned.armorplate ? 120 : 0) + (data.owned.vest ? 50 : 0) + (data.owned.phasevest ? 100 : 0) + (data.owned.shroud ? 150 : 0) + (data.owned.cityshield ? 80 : 0) + (data.owned.bonearmor ? 60 : 0) + 25 * P.skill('tough'); },
+    pilotSpeed() { return 210 * (data.owned.boosters ? 1.3 : 1) * (data.owned.jetboots ? 1.35 : 1) * (1 + 0.1 * P.skill('sprint')); },
     weapon() { return WEAPONS[data.weapon] || WEAPONS.blaster; },
     missingGear(gearNeeded) {
       if (data.owned.exosuit || data.owned.shroud) return []; // ancient suits cover every hazard
       return gearNeeded.filter((g) => !data.owned[g]);
     },
     ownedWeapons() { return Object.keys(WEAPONS).filter((k) => P.has(k)); },
-    foundGear() { return Object.keys(data.owned).filter((k) => FOUND[k] || (UNIQUES[k] && UNIQUES[k].kind !== 'trophy')); },
-    itemInfo(k) { return FOUND[k] || UNIQUES[k] || ITEMS[k]; },
+    foundGear() { return Object.keys(data.owned).filter((k) => FOUND[k] || SPECIALS[k] || (UNIQUES[k] && UNIQUES[k].kind !== 'trophy')); },
+    itemInfo(k) { return FOUND[k] || SPECIALS[k] || UNIQUES[k] || ITEMS[k]; },
     hasAfterburner() { return !!data.owned.afterburner; },
 
     // ----- ruins loot -----

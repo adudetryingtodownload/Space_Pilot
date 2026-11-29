@@ -37,6 +37,9 @@
     else sh.keys.forEach((k, i) => (MAP[k] = { sh, i }));
     sh.img.src = sh.src;
   }
+  // rare quest/cave gear borrows a similar icon until it gets its own art
+  const ALIAS = { arcstaff: 'ion', cryorifle: 'marksman', voidbow: 'repeater', magmacannon: 'grenade', spinegun: 'scatter', cityshield: 'vest', jetboots: 'boosters', gravgloves: 'pack', bonearmor: 'armorplate', quantumdrill: 'plasma' };
+  for (const k in ALIAS) if (!MAP[k] && MAP[ALIAS[k]]) MAP[k] = MAP[ALIAS[k]];
   const has = (k) => k in MAP;
   function html(k, size = 20, color) {
     const m = MAP[k]; if (!m) return color ? `<span class="dot" style="background:${color}"></span>` : '';

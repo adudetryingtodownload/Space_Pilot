@@ -2125,7 +2125,7 @@
       if (lvl) {
         ctx.fillStyle = col;
         const k = known(p);
-        ctx.fillText(PLANET_TYPES[p.type].label + (k.visited ? '  ·  Visited' : `  ·  Scan Mk${k.scan}`), s.x, s.y + r + 42);
+        { const dd = (k.visited || k.scan >= 2) ? Planets.details(p, CFG.seed) : null; ctx.fillText(PLANET_TYPES[p.type].label + (dd && dd.civ ? (dd.civ.tier === 'city' ? '  ·  🏙 City' : '  ·  🏘 Town') : '') + (dd && dd.cave ? '  ·  🕳 Cave' : '') + (k.visited ? '  ·  Visited' : `  ·  Scan Mk${k.scan}`), s.x, s.y + r + 42); }
       } else {
         const inRange = Math.hypot(p.x - player.x, p.y - player.y) - p.r <= Profile.scanRange();
         ctx.fillStyle = inRange ? '#6fd3ff' : 'rgba(200,215,240,0.5)';
@@ -3001,5 +3001,5 @@
   });
 
   // handy for debugging in the browser console
-  window.GAME = { player, npcs, universe, CFG, land, mines, get shield() { return shield; }, get warp() { return warp; }, startWarp, fireSecondary, applyShipUpgrades, hostileToPlayer, battles, startBattle, wrecks, makeNpc, get boss() { return boss; }, get curDomain() { return curDomain; }, get peaceT() { return peaceT; }, set peaceT(v) { peaceT = v; }, get inSafeZone() { return inSafeZone; }, get mode() { return mode; }, get dead() { return dead; }, get lock() { return lock; }, set lock(v) { lock = v; }, get waypoint() { return waypoint; }, get arena() { return arena; }, tryLand, startArena, guardedBy, spawnDerelict, spawnAce, startManeuver, get maneuver() { return maneuver; } };
+  window.GAME = { player, npcs, universe, CFG, land, mines, get shield() { return shield; }, get warp() { return warp; }, startWarp, fireSecondary, applyShipUpgrades, hostileToPlayer, battles, startBattle, wrecks, makeNpc, get boss() { return boss; }, get curDomain() { return curDomain; }, get peaceT() { return peaceT; }, set peaceT(v) { peaceT = v; }, get inSafeZone() { return inSafeZone; }, get mode() { return mode; }, get dead() { return dead; }, get lock() { return lock; }, set lock(v) { lock = v; }, get waypoint() { return waypoint; }, set waypoint(v) { waypoint = v; }, get arena() { return arena; }, tryLand, startArena, guardedBy, spawnDerelict, spawnAce, startManeuver, get maneuver() { return maneuver; } };
 })();

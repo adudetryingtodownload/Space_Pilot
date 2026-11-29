@@ -11,6 +11,18 @@
   function gearName(g) { return ITEMS[g].name; }
   const tick = (ok) => `<span class="${ok ? 'ok' : 'bad'}">${ok ? '✔' : '✖'}</span>`;
 
+  function civLine() {
+    let h = '';
+    if (det.civ) {
+      const c = det.civ, SK = window.Planets.SKILLS, q = (P.data.cityQuests || {})[planet.id];
+      h += `<p class="civ" style="border-left:3px solid #7fe8ff;padding:6px 10px;background:rgba(127,232,255,0.07)">${c.tier === 'city' ? '🏙 <b>Advanced city</b>' : '🏘 <b>Town</b>'}: ${c.name}. The ${c.people.name} live here. Their trainer teaches <b>${c.skills.map((k) => SK[k].name).join('</b> and <b>')}</b>${q && q.status === 'active' ? '; you have a quest from their elder' : '; their elder may have a quest'}. Explore the surface to visit.</p>`;
+    }
+    if (det.cave) {
+      const done = P.data.cavesCleared[planet.id];
+      h += `<p class="civ" style="border-left:3px solid #ffb08a;padding:6px 10px;background:rgba(255,176,138,0.07)">🕳 <b>${det.cave.name}</b> ${'☠'.repeat(det.cave.diff)}: ${done ? 'its lord is dead; ore and stragglers remain.' : 'a cave with something big living inside. Its hoard holds rare gear.'}</p>`;
+    }
+    return h;
+  }
   function invasionBanner() {
     const ra = Missions.assaultFor(planet.id);
     if (ra) return `<div class="invasion"><h3>🏴 Raid target: ${ra.faction.name} outpost ${'☠'.repeat(ra.diff)}</h3>
@@ -69,7 +81,7 @@
 
   function overview() {
     const missing = P.missingGear(det.gearNeeded);
-    let h = invasionBanner() + territoryLine() + economyLine();
+    let h = invasionBanner() + territoryLine() + economyLine() + civLine();
     const nat = Missions.nativeRequest(planet, det);
     if (nat) h += `<h3>🛖 A request from the natives</h3><div class="cards">${jobCard(nat, nat.giver + ' approach your ship')}</div>`;
     if (missing.length) h += `<p class="warn">⚠ Missing ${missing.map(gearName).join(', ')}. You can still go out, but you'll take damage every second.</p>`;

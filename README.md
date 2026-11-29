@@ -473,3 +473,29 @@ There are four new shot types to match: `bolt`, `laser`, `goo` and `orb`.
 **More trade goods:** Holo-Vids (Resorts make them), Stim Packs (Trade Hubs), Fusion Cells (Industrial) and Terraform Kits (High-Tech). Frontier, Mining and Agricultural ports want them.
 
 **Icons:** these all use the optional sheet `assets/items/worlds.png` (6×6, order listed in `js/icons.js`). Until that file exists, they show as colored dots.
+
+## Civilizations, trainers, elder quests & caves
+**Towns and advanced cities.** These are planets with friendly aliens, made with their own dice; Derelict Stations never have one. About 22% are **towns** and 14% are **advanced cities** (cities only past 5k). Each one has a people (little green men, lizardfolk, mantids or cyclopes), buildings (towers, domes and halls in a city; huts and domes in a town), wandering citizens, and two special NPCs in the plaza:
+- **🎓 Trainer:** teaches 2 of 7 permanent skills. Towns teach up to level 2 and cities up to level 3. The cost is 1,500 × 2.5^level.
+  - Marksmanship: +15% pilot damage per level.
+  - Prospecting: +25% harvest speed.
+  - Survivalist: -25% hazard, lava and lightning damage.
+  - Field Medic: heal 1.5 HP/s on planets.
+  - Fleet-Footed: +10% walking speed.
+  - Toughness: +25 HP.
+  - Gunnery: ship guns fire 8% faster.
+- **📜 Elder:** gives up to 2 quests per city. Each quest is one of:
+  - *Bring N of a resource* the planet doesn't have (counts your pack and ship hold).
+  - *Slay the lord of a cave* on a nearby planet. The course is marked for you.
+
+  Rewards are credits, XP, karma and a **rare item no shop sells**.
+
+**Caves.** About 16% of other planets have one, marked 🕳 on the planet card and in space once scanned. Walk into the cave mouth and press E:
+- **Inside:** a dark cavern (light only around you), glowing crystals, rich ore, hostile spawn, and the **cave lord**, a 2.3× sized boss scaled by ☠ difficulty.
+- **The lord:** has a health bar, fires rings of shots and becomes **ENRAGED** at half health, calling for help.
+- **The hoard:** killing the lord drops a chest with credits, rare materials, a good chance of **cave-only gear** and a chance of a raid-style artifact.
+- **Afterwards:** the lord stays dead (`cavesCleared`). Head for the shaft of light to leave.
+
+**Rare gear (quests and caves only):** Arc Caster, Cryo Rifle, Void Bow, Magma Cannon, Spine Launcher, Personal Shield Belt (+80 HP), Jet Boots (+35% speed), Grav Gloves (+8 pack), Bone Plate Armor (+60 HP) and Quantum Drill (near-instant mining that also cuts Thermal Lance materials). For now these borrow similar icons (ALIAS in `js/icons.js`).
+
+**Code:** data is in `js/planets.js` (SKILLS, SPECIALS and `details().civ` / `.cave`). The gameplay is in `js/surface.js` (buildCity, the trainer/elder panel, enterCave / updateCave / openChest).

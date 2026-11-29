@@ -387,7 +387,7 @@
     };
     // body type: its own dice
     const lr = mulberry32(strHash(name) ^ (hue * 7919) ^ (hostile ? 0x51 : 0x17) ^ ((planetType == null ? 9 : planetType) * 104729));
-    let pool = KIND_BY_TYPE[planetType == null ? (lr() * 6) | 0 : planetType].filter(([k]) => (hostile || !ALIEN_KINDS[k].hostileOnly) && !(opts && opts.mobile && ALIEN_KINDS[k].rooted));
+    let pool = opts && opts.kind ? [[opts.kind, 1]] : KIND_BY_TYPE[planetType == null ? (lr() * 6) | 0 : planetType].filter(([k]) => (hostile || !ALIEN_KINDS[k].hostileOnly) && !(opts && opts.mobile && ALIEN_KINDS[k].rooted));
     if (!pool.length) pool = [['blob', 1]];
     let roll = lr() * pool.reduce((a, [, w]) => a + w, 0), kind = pool[0][0];
     for (const [k, w] of pool) { if ((roll -= w) < 0) { kind = k; break; } }
@@ -406,6 +406,36 @@
     } else if (kind === 'mush') sp.size = K.size;
     return sp;
   }
+
+  // ---------------- civilizations, trainers, caves ----------------
+  const CIV_KINDS = ['greenman', 'reptoid', 'mantis', 'cyclops'];
+  const CITY_WORDS = ['Spire', 'Citadel', 'Arcology', 'Haven', 'Prime', 'Concord', 'Bastion'];
+  const CAVE_A = ['Howling', 'Black', 'Glittering', 'Deep', 'Whispering', 'Sunken', 'Burning', 'Hollow'];
+  const CAVE_B = ['Caverns', 'Hollows', 'Depths', 'Grotto', 'Warrens', 'Maw', 'Pit', 'Lair'];
+  // skills taught by city trainers (max level: town 2, city 3). Effects live in profile.js / surface.js.
+  const SKILLS = {
+    marksman: { name: 'Marksmanship', per: '+15% pilot weapon damage' },
+    prospector: { name: 'Prospecting', per: '+25% harvesting speed' },
+    survival: { name: 'Survivalist', per: '-25% hazard, lava and lightning damage' },
+    medic: { name: 'Field Medic', per: 'Heal 1.5 HP per second on planets' },
+    sprint: { name: 'Fleet-Footed', per: '+10% walking speed' },
+    tough: { name: 'Toughness', per: '+25 pilot health' },
+    gunnery: { name: 'Gunnery', per: 'Ship guns fire 8% faster' },
+  };
+  const SKILL_KEYS = Object.keys(SKILLS);
+  // rare gear you can't buy: quest rewards from city elders, and loot from cave bosses
+  const SPECIALS = {
+    arcstaff:    { kind: 'weapon', from: 'city', name: 'Arc Caster',       desc: 'City-forged. Crackling arcs that pass through every creature in a line.' },
+    cryorifle:   { kind: 'weapon', from: 'city', name: 'Cryo Rifle',       desc: 'City-forged. Fast, freezing bolts that hit hard.' },
+    voidbow:     { kind: 'weapon', from: 'both', name: 'Void Bow',         desc: 'Silent void arrows that pierce everything. Huge damage.' },
+    magmacannon: { kind: 'weapon', from: 'cave', name: 'Magma Cannon',     desc: 'Cave-born. Lobs molten slugs that explode in a wide blast.' },
+    spinegun:    { kind: 'weapon', from: 'cave', name: 'Spine Launcher',   desc: 'Made from a cave beast. Fires a fan of bone spines.' },
+    cityshield:  { kind: 'gear',   from: 'city', name: 'Personal Shield Belt', desc: '+80 pilot health on planets.' },
+    jetboots:    { kind: 'gear',   from: 'city', name: 'Jet Boots',        desc: 'Walk 35% faster on planets.' },
+    gravgloves:  { kind: 'gear',   from: 'city', name: 'Grav Gloves',      desc: '+8 pilot pack space.' },
+    bonearmor:   { kind: 'gear',   from: 'cave', name: 'Bone Plate Armor', desc: '+60 pilot health. Carved from a cave boss.' },
+    quantumdrill: { kind: 'tool',  from: 'both', name: 'Quantum Drill',    desc: 'Mines almost instantly and cuts anything a Thermal Lance can.' },
+  };
 
   // ---------------- hostile threat level (1–5) ----------------
   // How dangerous a world's hostile wildlife is. Rises with distance from Haven and with your pilot level,
@@ -560,8 +590,28 @@
       ? { name: 'Ancient Sentinel', hostile: true, hue: 275, eyes: 1, size: 22, hp: 8, speed: 130, ranged: true, sentinel: true } : null;
 
     const boss = planetBoss(planet, seed, home);
+
+    // civilizations & caves: their own dice, so nothing else about a planet changes
+    const cq = mulberry32(hash2(planet.x | 0, planet.y | 0, seed + 7171));
+    let civ = null, cave = null;
+    const friendly = aliens.find((a) => !a.hostile);
+    if (!home && friendly && t !== 16) {
+      const roll = cq();
+      const tier = dist > 5000 && roll < 0.14 ? 'city' : roll < 0.36 ? 'town' : null;
+      if (tier) {
+        const kind = CIV_KINDS[(cq() * CIV_KINDS.length) | 0];
+        const people = alienSpecies(cq, false, t, { kind });
+        const sk = SKILL_KEYS.slice(), skills = [];
+        for (let i = 0; i < 2; i++) skills.push(sk.splice((cq() * sk.length) | 0, 1)[0]);
+        civ = { tier, people, name: people.name.replace(/(ans|i)$/, '') + ' ' + (tier === 'city' ? CITY_WORDS[(cq() * CITY_WORDS.length) | 0] : 'Town'), skills, hue: (cq() * 360) | 0 };
+      }
+    }
+    if (!home && t !== 16 && !civ && cq() < 0.16) {
+      cave = { diff: Math.max(1, Math.min(5, 1 + Math.floor(dist / 18000 + cq() * 0.9))), seed: (cq() * 1e9) | 0,
+        name: CAVE_A[(cq() * CAVE_A.length) | 0] + ' ' + CAVE_B[(cq() * CAVE_B.length) | 0] };
+    }
     const d = {
-      ruins, guardian, distFromHome: dist, boss,
+      ruins, guardian, distFromHome: dist, boss, civ, cave,
       temp, air, grav, hazards, gearNeeded, spaceport, shops, priceMod, resources, prices, aliens, economy,
       surfaceSeed: hash2(planet.x | 0, planet.y | 0, seed + 777),
     };
@@ -605,5 +655,5 @@
     return null;
   }
 
-  return { hasWormhole, wormholeTarget, RESOURCES, HAZARDS, ITEMS, SHOPS, FOUND, UNIQUES, details, rollLoot, getUniqueSites, uniqueSiteList, stockFor, ECONOMIES, threat, THREAT_NAMES, makeSpecies: alienSpecies, ALIEN_KINDS, BOSS_FACTIONS, art, ART_NAMES };
+  return { SKILLS, SPECIALS, CIV_KINDS, hasWormhole, wormholeTarget, RESOURCES, HAZARDS, ITEMS, SHOPS, FOUND, UNIQUES, details, rollLoot, getUniqueSites, uniqueSiteList, stockFor, ECONOMIES, threat, THREAT_NAMES, makeSpecies: alienSpecies, ALIEN_KINDS, BOSS_FACTIONS, art, ART_NAMES };
 });

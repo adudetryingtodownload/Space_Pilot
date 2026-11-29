@@ -147,8 +147,10 @@
       }
     }
 
+    const city = !inv && !raid && det.civ ? buildCity(det, aliens, cx, cy) : null;
+    const caveSite = !inv && det.cave ? placeCave(det, cx, cy, [city, ruins, wormhole, raid]) : null;
     S = {
-      planet, det, nodes, decor, aliens, ruins, wormhole, threat, raid, loot: null, inv: invState, shots: [], spits: [], floats: [], gathered: {}, corpses: [],
+      planet, det, nodes, decor, aliens, ruins, wormhole, threat, raid, city, caveSite, cave: null, panel: null, loot: null, inv: invState, shots: [], spits: [], floats: [], gathered: {}, corpses: [],
       seen: new Set(), seenRes: new Set(),
       ship: { x: cx, y: cy },
       feat: buildFeatures(planet.type, det, cx, cy),
@@ -301,7 +303,7 @@
   function updateFeatures(dt) {
     const F = S.feat, pl = S.pilot; if (!F) return;
     if (F.pools.length && F.pools.some((o) => inEllipse(o, pl.x, pl.y))) {
-      pl.hp -= 45 * dt * (P.has('magmasuit') || P.has('exosuit') ? 0.25 : 1); pl.hitT = Math.max(pl.hitT, 0.12);
+      pl.hp -= 45 * dt * (P.has('magmasuit') || P.has('exosuit') ? 0.25 : 1) * (1 - 0.25 * P.skill('survival')); pl.hitT = Math.max(pl.hitT, 0.12);
       if ((S.burnT = (S.burnT || 0) - dt) <= 0) { S.burnT = 0.8; float(pl.x, pl.y - 70, 'Burning!', '#ff8a3a'); Sfx.play('pilotHurt'); }
     }
     if (F.type === 10) { // lightning: a warning ring, then the strike
@@ -317,7 +319,7 @@
           b.t -= dt;
           if (b.t <= 0) {
             b.flash = 0.3; Sfx.play('zap', b); Sfx.play('explode', b, { vol: 0.5 });
-            if (Math.hypot(pl.x - b.x, pl.y - b.y) < 80) { pl.hp -= 34 * (P.has('stormsuit') ? 0.5 : 1); pl.hitT = 0.3; float(pl.x, pl.y - 70, 'Struck by lightning!', '#d8e0ff'); }
+            if (Math.hypot(pl.x - b.x, pl.y - b.y) < 80) { pl.hp -= 34 * (P.has('stormsuit') ? 0.5 : 1) * (1 - 0.25 * P.skill('survival')); pl.hitT = 0.3; float(pl.x, pl.y - 70, 'Struck by lightning!', '#d8e0ff'); }
             for (const a2 of S.aliens) if (Math.hypot(a2.x - b.x, a2.y - b.y) < 80) { a2.hp -= 4; a2.hurt = 0.2; }
           }
         } else if ((b.flash -= dt) <= 0) F.bolts.splice(i, 1);
@@ -390,10 +392,276 @@
     if (F.type === 10) { ctx.fillStyle = 'rgba(20,24,60,0.12)'; ctx.fillRect(0, 0, W, H); }
   }
 
+
+  // =================== civilizations (towns & advanced cities) ===================
+  const CITY_LINES = ['Welcome, traveler. Our trainer teaches those who can pay.', 'The elder always has work for capable pilots.', 'Our engineers make things you will never find in a shop.', 'Mind the guards. They do not like blasters drawn in the plaza.', 'Few outsiders make it this far. Rest a while.'];
+  function buildCity(det, aliens, cx, cy) {
+    const q = mulberry32(det.surfaceSeed ^ 0xc17c), C = det.civ, big = C.tier === 'city';
+    const a0 = q() * Math.PI * 2, x = cx + Math.cos(a0) * 900, y = cy + Math.sin(a0) * 900, R = big ? 330 : 230;
+    const city = { x, y, R, tier: C.tier, name: C.name, hue: C.hue, skills: C.skills, buildings: [] };
+    const n = big ? 11 : 6;
+    for (let i = 0; i < n; i++) {
+      const ang = (i / n) * Math.PI * 2 + q() * 0.25, d = R * (0.78 + q() * 0.18);
+      city.buildings.push({ x: x + Math.cos(ang) * d, y: y + Math.sin(ang) * d * 0.8, kind: big ? ['tower', 'dome', 'hall', 'tower'][i % 4] : ['hut', 'dome'][i % 2], s: big ? 34 + q() * 26 : 26 + q() * 12, lit: q() * 6 });
+    }
+    const mk = (px, py, extra) => aliens.push(Object.assign({ x: px, y: py, vx: 0, vy: 0, sp: C.people, hostile: false, hp: C.people.hp, wander: 0, dir: q() * 6.28, spit: 2, talked: false, hurt: 0, phase: q() * 6, atkT: 0, faceX: 40, faceY: 0, home: { x, y }, citizen: true }, extra || {}));
+    for (let i = 0; i < (big ? 9 : 5); i++) { const a = q() * 6.28, d = q() * R * 0.6; mk(x + Math.cos(a) * d, y + Math.sin(a) * d); }
+    mk(x - 80, y + 20, { npc: 'trainer', stay: true, faceX: 40 });
+    mk(x + 80, y + 20, { npc: 'elder', stay: true, faceX: -40, flip: -1 });
+    return city;
+  }
+  function drawCityGround(ctx, sx, sy, z) {
+    const c = S.city, X = sx(c.x), Y = sy(c.y);
+    ctx.fillStyle = `hsla(${c.hue},15%,${c.tier === 'city' ? 62 : 45}%,0.55)`;
+    ctx.beginPath(); ctx.ellipse(X, Y, (c.R + 60) * z, (c.R + 60) * 0.8 * z, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `hsla(${c.hue},30%,75%,0.35)`; ctx.lineWidth = 2;
+    for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.ellipse(X, Y, c.R * i / 3.4 * z, c.R * i / 3.4 * 0.8 * z, 0, 0, Math.PI * 2); ctx.stroke(); }
+    if (c.tier === 'city') { // glowing plaza emblem
+      ctx.strokeStyle = `hsla(${c.hue},90%,70%,${0.4 + 0.2 * Math.sin(S.time * 2)})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(X, Y, 40 * z, 32 * z, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+  function drawBuilding(ctx, b, X, Y, z) {
+    const h = S.city.hue, s = b.s * z, wall = `hsl(${h},18%,58%)`, dark = `hsl(${h},20%,34%)`, glow = `hsl(${(h + 40) % 360},95%,70%)`;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(X + s * 0.15, Y + 3 * z, s * 1.1, s * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+    if (b.kind === 'tower') {
+      const H = s * 3.2;
+      ctx.fillStyle = dark; ctx.fillRect(X - s * 0.55, Y - H, s * 1.1, H); ctx.fillStyle = wall; ctx.fillRect(X - s * 0.55, Y - H, s * 0.7, H);
+      for (let r = 1; r < 7; r++) for (let c = 0; c < 2; c++) { const on = Math.sin(b.lit + r * 3 + c * 5) > -0.2; ctx.fillStyle = on ? glow : 'rgba(0,0,0,0.35)'; ctx.fillRect(X - s * 0.4 + c * s * 0.45, Y - H + r * H / 7.5, s * 0.22, s * 0.25); }
+      ctx.fillStyle = dark; ctx.fillRect(X - 1.5 * z, Y - H - s * 0.8, 3 * z, s * 0.8);
+      ctx.fillStyle = Math.sin(S.time * 4 + b.lit) > 0 ? '#ff5a4a' : '#5a1a1a'; ctx.beginPath(); ctx.arc(X, Y - H - s * 0.8, 3 * z, 0, Math.PI * 2); ctx.fill();
+    } else if (b.kind === 'dome' || b.kind === 'hut') {
+      const hut = b.kind === 'hut';
+      ctx.fillStyle = hut ? '#7a5a3a' : wall; ctx.beginPath(); ctx.ellipse(X, Y, s, s * 0.95, 0, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = hut ? '#5a3e26' : dark; ctx.fillRect(X - s, Y - 2 * z, s * 2, 4 * z);
+      if (!hut) { ctx.fillStyle = `hsla(${(h + 40) % 360},90%,75%,0.5)`; ctx.beginPath(); ctx.ellipse(X - s * 0.3, Y - s * 0.55, s * 0.3, s * 0.18, -0.4, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = hut ? '#2a1a10' : glow; ctx.beginPath(); ctx.ellipse(X + s * 0.2, Y - s * 0.25, s * 0.22, s * 0.3, 0, Math.PI, 0); ctx.fill(); ctx.fillRect(X + s * 0.2 - s * 0.22, Y - s * 0.26, s * 0.44, s * 0.26);
+    } else { // hall
+      const W2 = s * 1.4, H = s * 1.3;
+      ctx.fillStyle = wall; ctx.fillRect(X - W2, Y - H, W2 * 2, H); ctx.fillStyle = dark;
+      ctx.beginPath(); ctx.moveTo(X - W2 - 6 * z, Y - H); ctx.lineTo(X, Y - H - s * 0.8); ctx.lineTo(X + W2 + 6 * z, Y - H); ctx.fill();
+      for (let i = -2; i <= 2; i++) { ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(X + i * W2 * 0.38 - 2 * z, Y - H, 4 * z, H); }
+      ctx.fillStyle = glow; ctx.fillRect(X - s * 0.25, Y - s * 0.7, s * 0.5, s * 0.7);
+    }
+  }
+
+  // --- city panel (trainer & elder) ---
+  let panelEl = null;
+  function panel(html) {
+    if (!panelEl) {
+      panelEl = document.createElement('div'); panelEl.id = 'civPanel';
+      panelEl.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,92vw);max-height:84vh;overflow:auto;background:rgba(14,20,40,0.97);border:1px solid #3a5a8a;border-radius:14px;padding:18px 20px;color:#dfe8ff;font:14px/1.45 "Trebuchet MS",sans-serif;z-index:60;box-shadow:0 10px 40px rgba(0,0,0,0.6)';
+      document.body.appendChild(panelEl);
+      panelEl.addEventListener('click', onPanelClick);
+      window.addEventListener('keydown', (e) => { if (S && S.panel && (e.key === 'Escape' || e.key.toLowerCase() === 'e') && !e.repeat) { e.stopImmediatePropagation(); e.preventDefault(); closePanel(); } }, true);
+    }
+    panelEl.innerHTML = html + '<div style="text-align:right;margin-top:12px"><button data-c="close" style="' + BTN + '">Close (Esc)</button></div>';
+    panelEl.style.display = 'block';
+  }
+  const BTN = 'background:#1e3a5f;color:#dfe8ff;border:1px solid #4a7ab0;border-radius:8px;padding:6px 14px;font:inherit;cursor:pointer';
+  const BTN_GOLD = 'background:#4a3a10;color:#ffe08a;border:1px solid #b08a2a;border-radius:8px;padding:6px 14px;font:inherit;cursor:pointer';
+  function closePanel() { if (panelEl) panelEl.style.display = 'none'; if (S) { S.panel = null; S.prevE = true; } }
+  function openPanel(kind) { S.panel = kind; Sfx.play('open'); renderPanel(); }
+  function renderPanel() {
+    const c = S.city, P2 = window.Planets;
+    if (S.panel === 'trainer') {
+      const max = c.tier === 'city' ? 3 : 2;
+      let h = `<h3 style="margin:0 0 4px;color:#7fe8ff">🎓 Trainer of ${c.name}</h3><p style="color:#8b9bc0;margin:0 0 12px">“I can teach you what we know. Skills stay with you forever.” ${c.tier === 'city' ? '(teaches up to level 3)' : '(a town trainer only teaches up to level 2)'}</p>`;
+      for (const k of c.skills) {
+        const sk = P2.SKILLS[k], lv = P.skill(k), cost = P.skillCost(k), can = lv < max && P.data.credits >= cost;
+        h += `<div style="border:1px solid #2a3a5a;border-radius:10px;padding:10px 12px;margin-bottom:8px"><b>${sk.name}</b> <span style="color:#ffd24a">${'★'.repeat(lv)}${'☆'.repeat(Math.max(0, 3 - lv))}</span><br><span style="color:#8b9bc0">${sk.per} per level</span><br>`
+          + (lv >= max ? `<span style="color:#5ee08a">${lv >= 3 ? 'Mastered' : 'Learned all this town can teach'}</span>` : `<button data-c="learn" data-k="${k}" style="${can ? BTN_GOLD : BTN};margin-top:6px" ${can ? '' : 'disabled'}>Learn level ${lv + 1} · ${cost.toLocaleString()} cr</button>`) + '</div>';
+      }
+      h += `<p style="color:#8b9bc0;margin:6px 0 0">Credits: <b style="color:#ffd24a">${P.data.credits.toLocaleString()}</b></p>`;
+      panel(h);
+    } else if (S.panel === 'elder') {
+      const q = elderQuest();
+      let h = `<h3 style="margin:0 0 4px;color:#ffd24a">📜 Elder of ${c.name}</h3>`;
+      if (!q) h += '<p>“You have done more for us than we could ever repay. Go well, friend.”</p>';
+      else {
+        const rw = q.reward ? P2.SPECIALS[q.reward] : null, rewardTxt = (rw ? `<b style="color:#c49bff">${rw.name}</b> (${rw.desc}) + ` : '') + `<b style="color:#ffd24a">${q.credits.toLocaleString()} cr</b>`;
+        const ask = q.type === 'gather' ? `bring me <b>${q.n} ${RESOURCES[q.res].name}</b>` : `slay the beast that lairs in the <b>${q.caveName}</b> on <b>${q.target.name}</b> (${(Math.hypot(q.target.x - S.planet.x, q.target.y - S.planet.y) / 1000).toFixed(1)}k away)`;
+        h += `<p>“${q.type === 'gather' ? 'Our forges are hungry.' : 'A monster terrorizes our hunters.'} If you ${ask}, I will give you something no shop in the galaxy sells.”</p><p>Reward: ${rewardTxt}</p>`;
+        if (q.status === 'offered') h += `<button data-c="accept" style="${BTN_GOLD}">Accept the quest</button>`;
+        else if (q.type === 'gather') { const have = (P.data.pack[q.res] || 0) + (P.data.cargo[q.res] || 0); h += `<p style="color:#8b9bc0">You have ${have} / ${q.n} (pack + ship hold).</p>` + (have >= q.n ? `<button data-c="claim" style="${BTN_GOLD}">Hand them over</button>` : ''); }
+        else h += P.data.cavesCleared[q.target.id] ? `<button data-c="claim" style="${BTN_GOLD}">“The beast is dead.” (claim reward)</button>` : '<p style="color:#8b9bc0">Course is marked on your map. Find the cave on its surface.</p>';
+      }
+      panel(h);
+    }
+  }
+  function onPanelClick(e) {
+    const b = e.target.closest('button'); if (!b) return;
+    const c = b.dataset.c;
+    if (c === 'close') return closePanel();
+    if (c === 'learn') {
+      const k = b.dataset.k, cost = P.skillCost(k);
+      if (P.data.credits < cost) return;
+      P.data.credits -= cost; P.learnSkill(k); Sfx.play('levelUp');
+      S.pilot.maxHp = P.pilotMaxHp();
+      float(S.pilot.x, S.pilot.y - 80, `Learned ${window.Planets.SKILLS[k].name} ${P.skill(k)}!`, '#7fe8ff');
+    }
+    const q = P.data.cityQuests[S.planet.id];
+    if (c === 'accept' && q) {
+      q.status = 'active'; Sfx.play('mission');
+      if (q.type === 'cave' && window.GAME) GAME.waypoint = { id: q.target.id, x: q.target.x, y: q.target.y, r: q.target.r, name: q.target.name };
+      P.save();
+    }
+    if (c === 'claim' && q) {
+      if (q.type === 'gather') { let need = q.n; const fromPack = Math.min(need, P.data.pack[q.res] || 0); P.data.pack[q.res] -= fromPack; need -= fromPack; if (!P.data.pack[q.res]) delete P.data.pack[q.res]; if (need) { P.data.cargo[q.res] -= need; if (!P.data.cargo[q.res]) delete P.data.cargo[q.res]; } }
+      if (q.reward) P.data.owned[q.reward] = true;
+      P.data.credits += q.credits; q.status = 'done'; q.count = (q.count || 0) + 1;
+      const xp = window.Pilot ? Pilot.gain(120 + 40 * q.count, `Completed a quest for ${S.city.name}`, S.planet) : 0;
+      P.adjustKarma(3, `Helped the people of ${S.city.name}`); Sfx.play('levelUp');
+      const rw = q.reward ? window.Planets.SPECIALS[q.reward] : null;
+      S.dialog = { who: `📜 ${S.city.name} is grateful`, text: rw ? `You received the ${rw.name}! ${rw.kind === 'weapon' ? 'Equip it in Hold & Gear.' : ''}` : 'The elder pays you well.', gift: `+${q.credits.toLocaleString()} cr${xp ? ` · +${xp} XP` : ''}`, t: 7, gold: true };
+      S.pilot.maxHp = P.pilotMaxHp(); P.save();
+    }
+    renderPanel();
+  }
+  // the elder's quest for this city (made on first visit; a second one after the first is done)
+  function elderQuest() {
+    const pid = S.planet.id, Q = P.data.cityQuests = P.data.cityQuests || {};
+    let q = Q[pid];
+    if (q && q.status !== 'done') return q;
+    const done = q ? q.count || 0 : 0;
+    if (done >= 2) return null;
+    const r = mulberry32(S.det.surfaceSeed ^ (0x9e37 + done * 7919)), SP = window.Planets.SPECIALS;
+    const pool = Object.keys(SP).filter((k) => SP[k].from !== 'cave' && !P.data.owned[k]);
+    const reward = pool.length ? pool[(r() * pool.length) | 0] : null;
+    let target = null, caveName = '';
+    if (window.GAME && r() < 0.55) {
+      const seed = GAME.CFG.seed, cands = GAME.universe.planetsNear(S.planet.x, S.planet.y, 20000).filter((p) => p.id !== pid && !P.data.cavesCleared[p.id] && window.Planets.details(p, seed).cave);
+      cands.sort((u, v) => Math.hypot(u.x - S.planet.x, u.y - S.planet.y) - Math.hypot(v.x - S.planet.x, v.y - S.planet.y));
+      if (cands.length) { const p = cands[Math.min(cands.length - 1, (r() * 3) | 0)]; target = { id: p.id, x: p.x, y: p.y, r: p.r, name: p.name }; caveName = window.Planets.details(p, seed).cave.name; }
+    }
+    const dist = Math.hypot(S.planet.x, S.planet.y), credits = Math.round((800 + dist / 30) * (1 + done * 0.5) / 50) * 50;
+    if (target) q = { type: 'cave', target, caveName, reward, credits: credits * 2, status: 'offered', count: done };
+    else {
+      const res = Object.keys(RESOURCES).filter((k) => { const R = RESOURCES[k]; return !R.good && R.tier >= 2 && R.tier <= 3 && !['relic', 'contraband', 'hide'].includes(k) && !S.det.resources.includes(k); });
+      const k = res[(r() * res.length) | 0], t3 = RESOURCES[k].tier === 3;
+      q = { type: 'gather', res: k, n: t3 ? 3 + ((r() * 3) | 0) : 6 + ((r() * 5) | 0), reward, credits, status: 'offered', count: done };
+    }
+    Q[pid] = q; P.save();
+    return q;
+  }
+
+  // =================== caves & cave bosses ===================
+  const CAVE_PAL = ['#1c1820', '#28222c', '#120e16'];
+  function placeCave(det, cx, cy, avoid) {
+    const q = mulberry32(det.cave.seed);
+    for (let i = 0; i < 30; i++) {
+      const a = q() * Math.PI * 2, d = 650 + q() * 450, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
+      if (avoid.every((o) => !o || Math.hypot(o.x - x, o.y - y) > 450)) return { x, y, name: det.cave.name, diff: det.cave.diff };
+    }
+    return { x: cx - 800, y: cy, name: det.cave.name, diff: det.cave.diff };
+  }
+  function drawCaveMouth(ctx, X, Y, z) {
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(X, Y + 6 * z, 110 * z, 26 * z, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#4a4248'; ctx.beginPath(); ctx.moveTo(X - 110 * z, Y + 8 * z); ctx.quadraticCurveTo(X - 90 * z, Y - 90 * z, X - 10 * z, Y - 100 * z); ctx.quadraticCurveTo(X + 80 * z, Y - 96 * z, X + 112 * z, Y + 8 * z); ctx.fill();
+    ctx.fillStyle = '#5e5660'; ctx.beginPath(); ctx.moveTo(X - 100 * z, Y - 10 * z); ctx.quadraticCurveTo(X - 80 * z, Y - 80 * z, X - 10 * z, Y - 92 * z); ctx.lineTo(X - 20 * z, Y - 70 * z); ctx.fill();
+    ctx.fillStyle = '#07050a'; ctx.beginPath(); ctx.moveTo(X - 52 * z, Y + 8 * z); ctx.quadraticCurveTo(X - 46 * z, Y - 58 * z, X, Y - 62 * z); ctx.quadraticCurveTo(X + 46 * z, Y - 58 * z, X + 52 * z, Y + 8 * z); ctx.fill();
+    for (let i = 0; i < 5; i++) { ctx.fillStyle = '#5e5660'; const tx = X - 36 * z + i * 18 * z; ctx.beginPath(); ctx.moveTo(tx - 4 * z, Y - 50 * z + Math.abs(i - 2) * 6 * z); ctx.lineTo(tx + 4 * z, Y - 50 * z + Math.abs(i - 2) * 6 * z); ctx.lineTo(tx, Y - 36 * z + Math.abs(i - 2) * 6 * z); ctx.fill(); }
+    if (!P.data.cavesCleared[S.planet.id]) { ctx.fillStyle = `rgba(255,60,40,${0.5 + 0.4 * Math.sin(S.time * 3)})`; ctx.beginPath(); ctx.arc(X - 12 * z, Y - 22 * z, 3 * z, 0, Math.PI * 2); ctx.arc(X + 12 * z, Y - 22 * z, 3 * z, 0, Math.PI * 2); ctx.fill(); }
+  }
+  function enterCave() {
+    const site = S.caveSite, pl = S.pilot, diff = site.diff, q = mulberry32(S.det.cave.seed ^ ((S.time * 1000) | 0));
+    S.saved = { aliens: S.aliens, nodes: S.nodes, decor: S.decor, feat: S.feat, ship: S.ship, ruins: S.ruins, wormhole: S.wormhole, raid: S.raid, city: S.city, corpses: S.corpses, caveSite: S.caveSite };
+    const C = { x: SIZE / 2, y: SIZE / 2, R: 720, diff, name: site.name, entry: { x: SIZE / 2, y: SIZE / 2 + 640 }, chest: null, opened: false, boss: null };
+    S.aliens = []; S.nodes = []; S.decor = []; S.corpses = []; S.ruins = null; S.wormhole = null; S.raid = null; S.city = null; S.caveSite = null; S.spits = []; S.shots = [];
+    S.feat = { type: -1, pools: [], chasms: [], bolts: [], next: 99, regrow: 99 }; S.ship = { x: -9e4, y: -9e4 };
+    const inCave = (minR, maxR, ang0, spread) => { const a = ang0 + (q() - 0.5) * spread, d = minR + q() * (maxR - minR); return { x: C.x + Math.cos(a) * d, y: C.y + Math.sin(a) * d }; };
+    for (let i = 0; i < 70; i++) { const p = inCave(80, C.R - 40, 0, 7); const pts = []; for (let k = 0; k < 8; k++) pts.push(0.7 + q() * 0.4); S.decor.push({ ...p, s: 8 + q() * 22, kind: 'rock', pts }); }
+    C.glows = []; for (let i = 0; i < 26; i++) C.glows.push({ ...inCave(60, C.R - 30, 0, 7), c: `hsl(${(170 + q() * 140) | 0},90%,65%)`, s: 4 + q() * 7 });
+    const rich = S.det.resources.filter((k) => k !== 'relic').concat(['crystal', 'gold', diff >= 3 ? 'voidcrystal' : 'crystal', diff >= 4 ? 'darkmatter' : 'gold']);
+    for (let i = 0; i < 12; i++) S.nodes.push({ ...inCave(120, C.R - 60, 0, 7), res: rich[(q() * rich.length) | 0], amount: 3 + ((q() * 4) | 0), seed: q() * 1000, i: 900 + i });
+    let hostile = S.det.aliens.find((a) => a.hostile && !a.sp);
+    if (!hostile || hostile.rooted) hostile = window.Planets.makeSpecies(q, true, S.planet.type, { mobile: true });
+    const minion = scaled(hostile, Math.min(5, diff + 1));
+    for (let i = 0; i < 4 + diff * 2; i++) { const p = inCave(150, C.R - 80, -Math.PI / 2, 3.4); S.aliens.push({ ...p, vx: 0, vy: 0, sp: minion, hostile: true, hp: minion.hp, wander: 0, dir: q() * 6.28, spit: 1 + q() * 2, talked: false, hurt: 0, phase: q() * 6, atkT: 0, faceX: 40, faceY: 0, angry: true }); }
+    if (!P.data.cavesCleared[S.planet.id]) {
+      const base = window.Planets.makeSpecies(mulberry32(S.det.cave.seed), true, S.planet.type, { mobile: true });
+      const sp = Object.assign({}, scaled(base, Math.min(5, diff + 1)));
+      sp.size = sp.size * 2.3; sp.hp = Math.round(Math.max(4, base.hp) * (12 + diff * 7)); sp.speed = Math.min(200, sp.speed * 0.85); sp.ranged = true; sp.shot = sp.shot || 'shard';
+      sp.melee = (sp.melee || 1.4) * 1.6; sp.dmgMult = (sp.dmgMult || 1) * 1.3; sp.kindLabel = `Lord of the ${site.name}`; sp.name = sp.kindLabel; sp.threat = 5;
+      const boss = { x: C.x, y: C.y - C.R + 200, vx: 0, vy: 0, sp, hostile: true, hp: sp.hp, maxHp: sp.hp, wander: 0, dir: 0, spit: 2, talked: false, hurt: 0, phase: 0, atkT: 0, faceX: 0, faceY: 40, angry: true, boss: true, scale: 2.3, ringT: 3, home: { x: C.x, y: C.y - 200 } };
+      S.aliens.push(boss); C.boss = boss;
+    }
+    S.cave = C; pl.x = C.entry.x; pl.y = C.entry.y - 40; pl.vx = pl.vy = 0;
+    S.dialog = { who: `🕳 The ${site.name}`, text: C.boss ? `Something huge stirs in the dark. ${'☠'.repeat(diff)} Slay its lord and claim the hoard.` : 'The lord of this cave is dead, but its spawn remain. The walls still glitter with ore.', t: 5, gold: !!C.boss };
+    Sfx.play('descend');
+  }
+  function exitCave() {
+    const s = S.saved, site = s.caveSite;
+    Object.assign(S, { aliens: s.aliens, nodes: s.nodes, decor: s.decor, feat: s.feat, ship: s.ship, ruins: s.ruins, wormhole: s.wormhole, raid: s.raid, city: s.city, corpses: s.corpses, caveSite: site, cave: null, saved: null, spits: [], shots: [] });
+    S.pilot.x = site.x; S.pilot.y = site.y + 60; S.pilot.vx = S.pilot.vy = 0;
+    S.dialog = { who: 'Back in the open air', text: P.data.cavesCleared[S.planet.id] ? 'The cave is quiet now.' : 'The thing in the dark is still waiting.', t: 3 };
+  }
+  function updateCave(dt) {
+    const C = S.cave; if (!C) return;
+    const pl = S.pilot, clamp = (o, pad) => { const dx = o.x - C.x, dy = o.y - C.y, d = Math.hypot(dx, dy), m = C.R - pad; if (d > m) { o.x = C.x + dx / d * m; o.y = C.y + dy / d * m; } };
+    clamp(pl, 30); for (const a of S.aliens) clamp(a, 40);
+    const b = C.boss;
+    if (b && b.hp > 0) {
+      if (!b.enraged && b.hp < b.maxHp * 0.5) {
+        b.enraged = true; b.sp = Object.assign({}, b.sp, { speed: b.sp.speed * 1.35 });
+        float(b.x, b.y - 140, 'ENRAGED!', '#ff5a4a'); Sfx.play('alarm');
+        for (let i = 0; i < 2 + C.diff; i++) { const m = S.aliens.find((a) => !a.boss); if (m) S.aliens.push(Object.assign({}, m, { x: b.x + (Math.random() - 0.5) * 200, y: b.y + 60, hp: m.sp.hp, hurt: 0 })); }
+      }
+      b.ringT -= dt;
+      if (b.ringT <= 0 && Math.hypot(pl.x - b.x, pl.y - b.y) < 900) {
+        b.ringT = b.enraged ? 2.1 : 3.4; const n = 10 + C.diff * 2, off = Math.random() * 6.28;
+        for (let i = 0; i < n; i++) { const a = off + (i / n) * Math.PI * 2; S.spits.push({ x: b.x, y: b.y - 40, vx: Math.cos(a) * 260, vy: Math.sin(a) * 260, life: 2.6, dmg: 12 * (b.sp.dmgMult || 1), kind: b.sp.shot, look: b.sp.look }); }
+        Sfx.play('enemyShot', b); b.atkT = 0.6;
+      }
+    }
+    if (C.chest && !C.opened && Math.hypot(pl.x - C.chest.x, pl.y - C.chest.y) < 80 && (ctxRef.taps.has('e'))) openChest();
+  }
+  function caveBossDown(a) {
+    const C = S.cave; C.chest = { x: a.x, y: a.y }; C.boss = null;
+    P.data.cavesCleared[S.planet.id] = true;
+    const xp = window.Pilot ? Pilot.gain(100 + C.diff * 80, `Slew the lord of the ${C.name}`, S.planet) : 0;
+    S.dialog = { who: '🏆 Cave boss slain!', text: `The lord of the ${C.name} is dead. Its hoard lies where it fell.`, gift: xp ? `+${xp} XP` : '', t: 6, gold: true };
+    Sfx.play('bigBoom', a); P.save();
+  }
+  function openChest() {
+    const C = S.cave, d = C.diff; C.opened = true;
+    const r = mulberry32(S.det.cave.seed ^ 0xc4e5), parts = [];
+    const cr = 500 * d + ((r() * 600) | 0); P.data.credits += cr; parts.push(`${cr.toLocaleString()} cr`);
+    const rare = ['platinum', 'diamonds', 'voidcrystal', 'gravshard', 'darkmatter'][Math.min(4, d - 1 + ((r() * 2) | 0))], n = 2 + ((r() * 3) | 0);
+    const got = P.addPack(rare, n); if (got) parts.push(`${got} ${RESOURCES[rare].name}`); if (got < n) S.nodes.push({ x: C.chest.x + 40, y: C.chest.y, res: rare, amount: n - got, seed: 1, dropped: true });
+    const SP = window.Planets.SPECIALS, pool = Object.keys(SP).filter((k) => SP[k].from !== 'city' && !P.data.owned[k]);
+    if (pool.length && r() < 0.55 + d * 0.06) { const k = pool[(r() * pool.length) | 0]; P.data.owned[k] = true; parts.push(`★ ${SP[k].name}`); }
+    if (window.Relics && r() < 0.3 + d * 0.08) { const x = Relics.add(Relics.roll(Math.min(5, d + 1), (r() * 1e9) | 0)); parts.push(`${Relics.rarityOf(x).name} artifact: ${x.name}`); }
+    S.pilot.maxHp = P.pilotMaxHp(); P.save(); Sfx.play('coins');
+    S.dialog = { who: '💰 The hoard', text: parts.join(' · '), gift: 'New gear goes to Hold & Gear.', t: 9, gold: true };
+    float(C.chest.x, C.chest.y - 60, 'Hoard claimed!', '#ffd24a');
+  }
+  function drawCaveWorld(ctx, sx, sy, z, W, H) {
+    const C = S.cave, X = sx(C.x), Y = sy(C.y);
+    ctx.save(); ctx.fillStyle = '#040306'; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(X, Y, C.R * z, 0, Math.PI * 2, true); ctx.fill('evenodd');
+    ctx.strokeStyle = '#3a3240'; ctx.lineWidth = 26 * z; ctx.beginPath(); ctx.arc(X, Y, (C.R + 6) * z, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    const e = C.entry, ex = sx(e.x), ey = sy(e.y); // exit: a shaft of daylight
+    const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, 90 * z); g.addColorStop(0, 'rgba(255,240,200,0.45)'); g.addColorStop(1, 'rgba(255,240,200,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ex, ey, 90 * z, 0, Math.PI * 2); ctx.fill();
+    if (C.chest) { const cx2 = sx(C.chest.x), cy2 = sy(C.chest.y); ctx.fillStyle = '#6a4220'; ctx.fillRect(cx2 - 22 * z, cy2 - 26 * z, 44 * z, 26 * z); ctx.fillStyle = C.opened ? '#2a1a0a' : '#8a5a2a'; ctx.fillRect(cx2 - 24 * z, cy2 - (C.opened ? 40 : 34) * z, 48 * z, 10 * z); ctx.fillStyle = '#ffd24a'; ctx.fillRect(cx2 - 4 * z, cy2 - 22 * z, 8 * z, 8 * z); }
+  }
+  function drawCaveDark(ctx, sx, sy, z, W, H) {
+    const C = S.cave, pl = S.pilot, X = sx(pl.x), Y = sy(pl.y) - 30 * z, r = 340 * z;
+    const g = ctx.createRadialGradient(X, Y, r * 0.35, X, Y, r); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(2,1,6,0.9)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    for (const o of C.glows) { const gx = sx(o.x), gy = sy(o.y); if (gx < -40 || gy < -40 || gx > W + 40 || gy > H + 40) continue; const gg = ctx.createRadialGradient(gx, gy, 0, gx, gy, o.s * 6 * z); gg.addColorStop(0, o.c); gg.addColorStop(1, 'rgba(0,0,0,0)'); ctx.globalAlpha = 0.55 + 0.25 * Math.sin(S.time * 2 + o.s); ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(gx, gy, o.s * 6 * z, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.fillRect(gx - 1.5, gy - 1.5, 3, 3); }
+    const b = C.boss;
+    if (b && b.hp > 0) { // boss health bar
+      const w = Math.min(520, W * 0.6), bx = W / 2 - w / 2, by = 22;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(bx - 4, by - 4, w + 8, 30);
+      ctx.fillStyle = '#3a0a0a'; ctx.fillRect(bx, by + 8, w, 10); ctx.fillStyle = b.enraged ? '#ff3a2a' : '#c4302a'; ctx.fillRect(bx, by + 8, w * Math.max(0, b.hp / b.maxHp), 10);
+      ctx.font = '700 12px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffd0c0'; ctx.fillText(`☠ ${b.sp.kindLabel}${b.enraged ? ' — ENRAGED' : ''}`, W / 2, by + 5);
+    }
+  }
+
   function float(x, y, text, color) { S.floats.push({ x, y, text, color: color || '#fff', t: 0 }); }
 
   function leave(dead, viaWormhole) {
-    if (S.over) return; S.over = true;
+    if (S.over) return; S.over = true; closePanel();
     const g = Object.entries(S.gathered).filter(([, n]) => n > 0);
     let msg;
     if (dead) {
@@ -429,6 +697,7 @@
   function update(dt, view) {
     if (!S || S.over) return;
     S.time += dt;
+    if (S.panel) return; // talking to a trainer / elder
     updateRaid(dt);
     updateFeatures(dt);
     Sfx.setListener(S.pilot.x, S.pilot.y);
@@ -450,6 +719,7 @@
     if (!blocked(nx, pl.y)) pl.x = nx; else pl.vx = 0;
     if (!blocked(pl.x, ny)) pl.y = ny; else pl.vy = 0;
     pl.moving = mx !== 0 || my !== 0;
+    updateCave(dt);
 
     // aim + shoot
     const aimX = view.toWorldX(mouse.x), aimY = view.toWorldY(mouse.y);
@@ -464,7 +734,7 @@
       for (let i = 0; i < w.pellets; i++) {
         const a = base + (w.pellets > 1 ? (i / (w.pellets - 1) - 0.5) * w.spread : 0);
         const jitter = w.spread && w.pellets === 1 ? (Math.random() - 0.5) * w.spread : 0;
-        S.shots.push({ x: pl.x + pl.face * 4 + Math.cos(base) * 34, y: pl.y - 47 + Math.sin(base) * 34, vx: Math.cos(a + jitter) * w.speed, vy: Math.sin(a + jitter) * w.speed, life: 0.9, dmg: w.damage * (window.Relics ? Relics.mult('pilotDmg') : 1),
+        S.shots.push({ x: pl.x + pl.face * 4 + Math.cos(base) * 34, y: pl.y - 47 + Math.sin(base) * 34, vx: Math.cos(a + jitter) * w.speed, vy: Math.sin(a + jitter) * w.speed, life: 0.9, dmg: w.damage * (window.Relics ? Relics.mult('pilotDmg') : 1) * (1 + 0.15 * P.skill('marksman')),
           pierce: w.pierce, splash: w.splash, color: w.color, hit: w.pierce ? new Set() : null });
       }
     }
@@ -493,12 +763,16 @@
           gift: 'Get it back to your ship to keep it!', t: 7, gold: true };
       }
     } else if (S.ruins && !S.ruins.done) S.ruins.progress = Math.max(0, S.ruins.progress - dt * 0.2);
+    if (ePressed && S.caveSite && !nearShip && Math.hypot(pl.x - S.caveSite.x, pl.y - S.caveSite.y) < 100) { enterCave(); return; }
+    if (ePressed && S.cave && Math.hypot(pl.x - S.cave.entry.x, pl.y - S.cave.entry.y) < 100) { exitCave(); return; }
+    const npcNear = S.aliens.find((a) => a.npc && Math.hypot(pl.x - a.x, pl.y - a.y) < 80);
+    if (ePressed && npcNear) { openPanel(npcNear.npc); return; }
     if (ePressed && friend) talk(friend);
     if (eDown && node && !nearShip && !friend && !nearRuins && !nearVault) {
       if (!node.dropped && !P.canHarvest(node.res)) { if (ePressed) float(node.x, node.y - 30, RESOURCES[node.res].tool === 'lance' ? 'Needs a Thermal Lance' : 'Needs a Mining Drill', '#ff9a7a'); }
       else {
         const drillRes = RESOURCES[node.res].tool === 'drill' || RESOURCES[node.res].tool === 'lance';
-        const time = (node.dropped ? 0.25 : drillRes ? (P.drillLevel() >= 2 ? 0.4 : 1.2) : 0.7) * (S.pet && S.pet.kind === 'pup' ? 0.7 : 1) / (window.Relics ? Relics.mult('harvest') : 1); // Robo-Pup digs with you; artifacts too
+        const time = (node.dropped ? 0.25 : drillRes ? (P.drillLevel() >= 3 ? 0.22 : P.drillLevel() >= 2 ? 0.4 : 1.2) : 0.7) / (1 + 0.25 * P.skill('prospector')) * (S.pet && S.pet.kind === 'pup' ? 0.7 : 1) / (window.Relics ? Relics.mult('harvest') : 1); // Robo-Pup digs with you; artifacts too
         S.harvest += dt / time; Sfx.play('dig', node);
         if (S.harvest >= 1) {
           S.harvest = 0;
@@ -535,8 +809,9 @@
     S.harvestNode = eDown ? node : null;
 
     // hazards
+    if (P.skill('medic') && pl.hp > 0) pl.hp = Math.min(pl.maxHp, pl.hp + 1.5 * P.skill('medic') * dt);
     if (S.missing.length) {
-      pl.hp -= 5 * S.missing.length * dt;
+      pl.hp -= 5 * S.missing.length * dt * (1 - 0.25 * P.skill('survival'));
       pl.hitT = Math.max(pl.hitT, 0.05);
     }
 
@@ -553,7 +828,7 @@
       for (const a of S.aliens) {
         if (s.hit && s.hit.has(a)) continue;
         if (isAlly(a)) continue;
-        if (Math.hypot(a.x - s.x, a.y - 10 - s.y) < a.sp.size + 6) {
+        if (Math.hypot(a.x - s.x, a.y - (a.boss ? 60 : 10) - s.y) < a.sp.size + 6) {
           if (s.splash) {
             for (const b of S.aliens) if (!isAlly(b) && Math.hypot(b.x - s.x, b.y - s.y) < s.splash) damage(b, s.dmg);
             S.booms = S.booms || []; S.booms.push({ x: s.x, y: s.y, t: 0, r: s.splash });
@@ -573,6 +848,7 @@
         const xp = a.killedByPilot && foe && window.Pilot ? Pilot.gain(6 + 2 * a.sp.hp, `Defeated a ${a.sp.kindLabel || 'creature'}`, S.planet) : 0;
         float(a.x, a.y - 30, xp ? `Defeated  +${xp} XP` : 'Defeated', '#ffd');
         if (!a.sp.hostile && a.killedByPilot && !(S.inv && S.inv.side === 'invader' && a.side === 'native')) P.adjustKarma(-6, `Killed a peaceful ${a.sp.name}`);
+        if (a.boss && S.cave) caveBossDown(a);
         if (a.sp.sentinel && Math.random() < 0.5) S.nodes.push({ x: a.x, y: a.y, res: 'relic', amount: 1, seed: Math.random() * 1000 });
       }
     }
@@ -632,7 +908,8 @@
         if (!a.idle) { vx = Math.cos(a.dir) * a.sp.speed * 0.5; vy = Math.sin(a.dir) * a.sp.speed * 0.5; }
         if (!a.hostile && d < 140) { a.faceX = dx; a.faceY = dy; } // friendly ones turn to look at you
       }
-      if (a.sp.rooted) { vx = 0; vy = 0; }
+      if (a.citizen && a.home && !a.stay && Math.hypot(a.x - a.home.x, a.y - a.home.y) > 280) { const hx = a.home.x - a.x, hy = a.home.y - a.y, hd = Math.hypot(hx, hy) || 1; vx = hx / hd * a.sp.speed * 0.5; vy = hy / hd * a.sp.speed * 0.5; }
+      if (a.sp.rooted || a.stay) { vx = 0; vy = 0; }
       if (vx || vy) { a.faceX = vx; a.faceY = vy; }
       a.x = Math.max(30, Math.min(SIZE - 30, a.x + vx * dt));
       a.y = Math.max(30, Math.min(SIZE - 30, a.y + vy * dt));
@@ -735,14 +1012,14 @@
       }
       P.save();
     }
-    const line = a.talked && !gift ? 'We have nothing more to give, friend. Safe travels.' : FRIENDLY_LINES[(Math.random() * FRIENDLY_LINES.length) | 0];
+    const line = a.citizen ? CITY_LINES[(Math.random() * CITY_LINES.length) | 0] : a.talked && !gift ? 'We have nothing more to give, friend. Safe travels.' : FRIENDLY_LINES[(Math.random() * FRIENDLY_LINES.length) | 0];
     S.dialog = { who: a.sp.name, text: line, gift, t: 4 };
   }
 
   // ---------------- render ----------------
   function render(ctx, W, H, IMG) {
     if (!S) return;
-    const t = S.planet.type, pal = GROUND[t], pl = S.pilot;
+    const t = S.planet.type, pal = S.cave ? CAVE_PAL : GROUND[t], pl = S.pilot;
     const zoom = Math.max(0.8, Math.min(1.3, Math.min(W, H) / 780));
     const camX = pl.x, camY = pl.y;
     const sx = (x) => (x - camX) * zoom + W / 2, sy = (y) => (y - camY) * zoom + H / 2;
@@ -773,6 +1050,9 @@
 
     const onScreen = (x, y, m) => { const X = sx(x), Y = sy(y); return X > -m && X < W + m && Y > -m && Y < H + m; };
     drawFeatures(ctx, sx, sy, zoom, W, H, onScreen);
+    if (S.city && onScreen(S.city.x, S.city.y, S.city.R * zoom + 120)) drawCityGround(ctx, sx, sy, zoom);
+    if (S.cave) drawCaveWorld(ctx, sx, sy, zoom, W, H);
+    if (S.caveSite && onScreen(S.caveSite.x, S.caveSite.y, 160)) drawCaveMouth(ctx, sx(S.caveSite.x), sy(S.caveSite.y), zoom);
 
     // decor
     for (const d of S.decor) {
@@ -842,9 +1122,11 @@
     const actors = S.aliens.map((a) => ({ y: a.y, a })).concat([{ y: pl.y, p: true }]);
     if (S.pet) actors.push({ y: S.pet.y, pet: true });
     for (const r of S.remotes || []) if (isFinite(r.x)) actors.push({ y: r.y, rem: r });
+    if (S.city) for (const b of S.city.buildings) actors.push({ y: b.y, bld: b });
     actors.sort((u, v) => u.y - v.y);
     for (const o of actors) {
-      if (o.p) drawPilot(ctx, sx(pl.x), sy(pl.y), zoom, IMG);
+      if (o.bld) { if (onScreen(o.bld.x, o.bld.y, 220)) drawBuilding(ctx, o.bld, sx(o.bld.x), sy(o.bld.y), zoom); }
+      else if (o.p) drawPilot(ctx, sx(pl.x), sy(pl.y), zoom, IMG);
       else if (o.pet) drawPetSprite(ctx, sx(S.pet.x), sy(S.pet.y), zoom);
       else if (o.rem) { // another online pilot exploring this planet
         const r = o.rem, X = sx(r.x), Y = sy(r.y);
@@ -853,7 +1135,7 @@
         ctx.font = '700 12px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#7fd3ff'; ctx.fillText('◆ ' + r.name, X, Y - 105 * zoom);
       }
       else if (onScreen(o.a.x, o.a.y, 120) && o.a.turret) { drawTurret(ctx, o.a, sx(o.a.x), sy(o.a.y), zoom); alienBar(ctx, o.a, sx(o.a.x), sy(o.a.y), zoom); threatTag(ctx, o.a, sx(o.a.x), sy(o.a.y), zoom); }
-      else if (onScreen(o.a.x, o.a.y, 120)) { if (!AlienLook.draw(ctx, o.a, sx(o.a.x), sy(o.a.y), zoom, S.time)) drawAlien(ctx, o.a, sx(o.a.x), sy(o.a.y), zoom); else alienBar(ctx, o.a, sx(o.a.x), sy(o.a.y), zoom); threatTag(ctx, o.a, sx(o.a.x), sy(o.a.y), zoom); }
+      else if (onScreen(o.a.x, o.a.y, 120 * (o.a.scale || 1))) { if (!AlienLook.draw(ctx, o.a, sx(o.a.x), sy(o.a.y), zoom * (o.a.scale || 1), S.time)) drawAlien(ctx, o.a, sx(o.a.x), sy(o.a.y), zoom); else alienBar(ctx, o.a, sx(o.a.x), sy(o.a.y), zoom); threatTag(ctx, o.a, sx(o.a.x), sy(o.a.y), zoom); }
     }
 
     // shots
@@ -867,7 +1149,13 @@
     S.corpses = S.corpses.filter((c) => AlienLook.drawDeath(ctx, c, sx(c.x), sy(c.y), zoom));
 
     // hazard haze
+    for (const a of S.aliens) if (a.npc && onScreen(a.x, a.y, 120)) { // city trainer / elder name tags
+      const q = a.npc === 'elder' ? (P.data.cityQuests || {})[S.planet.id] : null, mark = a.npc === 'elder' && (!q || q.status === 'offered' || (q.status === 'done' && (q.count || 0) < 2)) ? ' !' : '';
+      ctx.font = '700 12px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = a.npc === 'trainer' ? '#7fe8ff' : '#ffd24a';
+      ctx.fillText((a.npc === 'trainer' ? '🎓 Trainer' : '📜 Elder') + mark, sx(a.x), sy(a.y) - 70 * zoom);
+    }
     drawFeaturesTop(ctx, sx, sy, zoom, W, H);
+    if (S.cave) drawCaveDark(ctx, sx, sy, zoom, W, H);
     for (const h of S.det.hazards) { ctx.fillStyle = HAZE[h]; ctx.fillRect(0, 0, W, H); }
     if (pl.hitT > 0) {
       const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.7);
@@ -1132,6 +1420,10 @@
       ctx.fillStyle = '#c49bff'; ctx.fillRect(sx(S.wormhole.x) - 50, sy(S.wormhole.y) - 89 * z, 100 * S.wormhole.progress, 6);
       return;
     }
+    if (S.caveSite && Math.hypot(pl.x - S.caveSite.x, pl.y - S.caveSite.y) < 100) { label(sx(S.caveSite.x), sy(S.caveSite.y) - 112 * z, P.data.cavesCleared[S.planet.id] ? `[E] Enter the ${S.caveSite.name} (cleared)` : `[E] Enter the ${S.caveSite.name}  ${'☠'.repeat(S.caveSite.diff)}`, '#ffb08a'); return; }
+    if (S.cave && Math.hypot(pl.x - S.cave.entry.x, pl.y - S.cave.entry.y) < 100) { label(sx(S.cave.entry.x), sy(S.cave.entry.y) - 60 * z, '[E] Leave the cave', '#fff0c8'); return; }
+    if (S.cave && S.cave.chest && !S.cave.opened && Math.hypot(pl.x - S.cave.chest.x, pl.y - S.cave.chest.y) < 80) { label(sx(S.cave.chest.x), sy(S.cave.chest.y) - 60 * z, '[E] Open the hoard', '#ffd24a'); return; }
+    { const npc = S.aliens.find((a) => a.npc && Math.hypot(pl.x - a.x, pl.y - a.y) < 75); if (npc) { label(sx(npc.x), sy(npc.y) - 90 * z, npc.npc === 'trainer' ? '[E] Train skills' : '[E] Speak with the elder', npc.npc === 'trainer' ? '#7fe8ff' : '#ffd24a'); return; } }
     if (S.raid && !S.raid.done && Math.hypot(pl.x - S.raid.vault.x, pl.y - S.raid.vault.y) < 95) {
       const V = S.raid.vault;
       if (!S.raid.cleared) { label(sx(V.x), sy(V.y) - 70 * z, `Vault sealed: defeat every defender first (${S.raid.left} left)`, '#ff8a7a'); return; }
@@ -1191,6 +1483,8 @@
     ctx.fillText('WASD move · mouse aim · click/SPACE shoot · E interact · C cargo', 28, 118);
     let ly = 138;
     if (S.loot) { ctx.fillStyle = '#ffd24a'; ctx.font = '600 12px "Trebuchet MS", sans-serif'; ctx.fillText('Carrying: ' + S.loot.name + ' — return to ship!', 28, ly); ly += 20; }
+    if (S.cave) { ctx.font = '600 12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#ffb08a'; ctx.fillText(S.cave.boss ? `🕳 ${S.cave.name}: find and slay its lord` : S.cave.chest && !S.cave.opened ? '🕳 The hoard awaits: open it!' : `🕳 ${S.cave.name}: head for the light to leave`, 28, ly); ly += 20; }
+    else if (S.city) { ctx.font = '600 12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#7fe8ff'; ctx.fillText(`${S.city.tier === 'city' ? '🏙' : '🏘'} ${S.city.name}: trainer & elder in the plaza (on radar)`, 28, ly); ly += 20; }
     if (S.raid) { ctx.font = '600 12px "Trebuchet MS", sans-serif'; ctx.fillStyle = S.raid.done ? '#ffd24a' : '#ff9a7a'; ctx.fillText(S.raid.done ? '🏴 Artifact recovered — return to your ship!' : S.raid.cleared ? '🏴 Outpost cleared — crack the vault (hold E)' : `🏴 Raid: ${S.raid.left} of ${S.raid.total} defenders left`, 28, ly); ly += 20; }
     if (S.inv) {
       ctx.font = '600 12px "Trebuchet MS", sans-serif';
@@ -1238,6 +1532,7 @@
         ctx.fillStyle = S.ruins.unique ? '#ffd24a' : '#e0b0ff'; ctx.fillRect(-4, -4, 8, 8); ctx.restore();
       }
     }
+    for (const [o, col] of [[S.city, '#7fe8ff'], [S.caveSite, '#ffb08a']]) { if (!o) continue; let ox = (o.x - pl.x) * k, oy = (o.y - pl.y) * k; const od = Math.hypot(ox, oy); if (od > R - 6) { ox *= (R - 6) / od; oy *= (R - 6) / od; } ctx.fillStyle = col; ctx.beginPath(); if (o === S.city) ctx.arc(cx + ox, cy + oy, 5, 0, Math.PI * 2); else { ctx.moveTo(cx + ox, cy + oy - 6); ctx.lineTo(cx + ox + 6, cy + oy + 5); ctx.lineTo(cx + ox - 6, cy + oy + 5); } ctx.fill(); }
     if (S.raid) { let bx2 = (S.raid.x - pl.x) * k, by2 = (S.raid.y - pl.y) * k; const bd = Math.hypot(bx2, by2); if (bd > R - 6) { bx2 *= (R - 6) / bd; by2 *= (R - 6) / bd; } ctx.fillStyle = S.raid.f.color; ctx.fillRect(cx + bx2 - 5, cy + by2 - 5, 10, 10); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(cx + bx2 - 5, cy + by2 - 5, 10, 10); }
     if (S.inv) {
       let vx2 = (S.inv.village.x - pl.x) * k, vy2 = (S.inv.village.y - pl.y) * k; const vd = Math.hypot(vx2, vy2);
