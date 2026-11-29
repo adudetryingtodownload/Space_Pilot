@@ -11,6 +11,111 @@
   function gearName(g) { return ITEMS[g].name; }
   const tick = (ok) => `<span class="${ok ? 'ok' : 'bad'}">${ok ? '✔' : '✖'}</span>`;
 
+  // =================== space stations: bar & upgrade center ===================
+  const PATRON_KINDS = ['greenman', 'reptoid', 'mantis', 'cyclops', 'crab', 'jelly', 'moth', 'mutant', 'beetle', 'puffer', 'drone', 'yeti', 'voidray', 'eel'];
+  const INTROS = ['*slides a glass across the bar*', '*eyes you from under a hood*', '*clicks its mandibles thoughtfully*', '*hums a tune from a world you have never heard of*', '*is on its third drink and very talkative*', '*taps a datapad nervously*', '*laughs a little too loudly*'];
+  const TEASE = {
+    treasure: ['A smuggler I knew buried a stash before the patrols got him. I know where.', 'There is a cache out there with nobody left to claim it. Interested?'],
+    boss: ['I saw a warship the size of a moon parked over a planet. Nobody comes back from it.', 'There is a world held by a monster of a ship. Big risk, big bounty.'],
+    cave: ['Miners found a cave and something in it ate them. Its hoard is still there.', 'I know a cave where a beast sleeps on a pile of treasure.'],
+    city: ['There is an advanced city whose trainers teach things you cannot buy.', 'Want to get better? I know a city full of masters.'],
+    ruins: ['Ancient ruins, never dug up. I have the coordinates.', 'My grandfather charted ruins nobody has looted. I could share.'],
+  };
+  const GOSSIP = ['They say the deeper you go, the stranger the worlds get.', 'Pirates have been bold lately. Watch your six.', 'I once saw a planet that was alive. Never again.', 'Stations further out sell gear you will never see near Haven.', 'Buy the Phase Rounds if you ever find a station that sells them. Trust me.'];
+  const portraits = new Map();
+  function portrait(look) {
+    const key = look.kind + ':' + look.seed;
+    if (portraits.has(key)) return portraits.get(key);
+    let url = '';
+    try {
+      const c = document.createElement('canvas'); c.width = 96; c.height = 96;
+      const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
+      if (window.CodeAlien && CodeAlien.has(look.kind)) CodeAlien.draw(x, { sp: { look }, atkT: 0, hurt: 0, flip: 1 }, 48, 90, 0.75, 1.3);
+      url = c.toDataURL();
+    } catch (e) {}
+    portraits.set(key, url); return url;
+  }
+  function barPatrons() {
+    const { hash2, mulberry32 } = window.World, bucket = Math.floor(Date.now() / (20 * 60 * 1000)), tier = det.tier || 1;
+    const r = mulberry32(hash2(planet.x | 0, planet.y | 0, bucket * 31 + 999)), seed = window.GAME ? GAME.CFG.seed : 1337;
+    const near = window.GAME ? GAME.universe.planetsNear(planet.x, planet.y, 24000 + tier * 4000).filter((p) => !p.station && p.id !== '0:0') : [];
+    near.sort((a, b) => Math.hypot(a.x - planet.x, a.y - planet.y) - Math.hypot(b.x - planet.x, b.y - planet.y));
+    const fits = {
+      treasure: (p) => !P.data.treasures[p.id],
+      boss: (p) => !!(window.GAME && GAME.guardedBy(p)),
+      cave: (p) => { const d = Planets.details(p, seed); return d.cave && !P.data.cavesCleared[p.id]; },
+      city: (p) => { const d = Planets.details(p, seed); return d.civ && d.civ.tier === 'city'; },
+      ruins: (p) => { const d = Planets.details(p, seed); return d.ruins && !P.data.looted[p.id] && !(d.ruins.unique && P.data.uniques[d.ruins.unique]); },
+    };
+    const out = [], used = new Set();
+    for (let i = 0; i < 3 + Math.min(2, tier - 1); i++) {
+      const kind = PATRON_KINDS[(r() * PATRON_KINDS.length) | 0], sp = Planets.makeSpecies(r, false, null, { kind });
+      const roll = r(), type = roll < 0.32 ? 'treasure' : roll < 0.5 ? 'boss' : roll < 0.66 ? 'cave' : roll < 0.8 ? 'city' : roll < 0.93 ? 'ruins' : 'gossip';
+      let target = null;
+      if (type !== 'gossip') { const c = near.filter((p) => !used.has(p.id) && fits[type](p)); if (c.length) target = c[Math.min(c.length - 1, (r() * Math.min(8, c.length)) | 0)]; }
+      if (target) used.add(target.id);
+      const t = target ? type : 'gossip';
+      const price = Math.round((60 + 55 * tier + (t === 'treasure' ? 90 : t === 'boss' ? 40 : 0)) * (0.8 + r() * 0.5) / 10) * 10;
+      out.push({ i, sp, type: t, target, price, intro: INTROS[(r() * INTROS.length) | 0], tease: t === 'gossip' ? GOSSIP[(r() * GOSSIP.length) | 0] : TEASE[t][(r() * TEASE[t].length) | 0],
+        key: planet.id + ':' + bucket + ':' + i, seed: (r() * 1e9) | 0 });
+    }
+    return out;
+  }
+  function reveal(p) {
+    const T = p.target, d = (Math.hypot(T.x - planet.x, T.y - planet.y) / 1000).toFixed(1), sec = `sector ${Math.floor(T.x / 3000)}:${Math.floor(T.y / 3000)}`;
+    return { treasure: `“It's buried on <b>${T.name}</b>, ${d}k from here (${sec}). Land and look for the X.”`,
+      boss: `“<b>${T.name}</b>, ${d}k out (${sec}). Bring every gun you own.”`,
+      cave: `“The cave is on <b>${T.name}</b>, ${d}k away (${sec}).”`,
+      city: `“Look for the city on <b>${T.name}</b>, ${d}k from here (${sec}).”`,
+      ruins: `“The ruins are on <b>${T.name}</b>, ${d}k out (${sec}).”` }[p.type];
+  }
+  function barTab() {
+    const pats = barPatrons();
+    let h = `<h3>🍸 The bar at ${planet.name}</h3><p class="muted">Travelers from all over pass through. Buy someone a drink and they might tell you something useful. (New faces every 20 minutes.)</p><div class="cards">`;
+    for (const p of pats) {
+      const bought = !!P.data.barTips[p.key], img = portrait(p.sp.look);
+      h += `<div class="card"><h4>${img ? `<img src="${img}" style="width:64px;height:64px;image-rendering:pixelated;vertical-align:middle;margin-right:6px">` : ''}${p.sp.name} <span class="muted small">${p.sp.kindLabel || ''}</span></h4>
+        <p><span class="muted">${p.intro}</span><br>“${p.tease}”</p>`
+        + (p.type === 'gossip' ? '' : bought ? `<p>${reveal(p)}</p><button data-a="tipmark" data-k="${p.i}">Mark course</button>` : `<button data-a="tip" data-k="${p.i}">Buy a drink · ${p.price} cr</button>`) + '</div>';
+    }
+    return h + '</div>';
+  }
+  function buyTip(i, markOnly) {
+    const p = barPatrons()[+i]; if (!p || !p.target) return '';
+    if (!markOnly) {
+      if (P.data.barTips[p.key]) return '';
+      if (P.data.credits < p.price) return 'Not enough credits for a drink.';
+      P.data.credits -= p.price; P.data.barTips[p.key] = true;
+      const keys = Object.keys(P.data.barTips); if (keys.length > 150) for (const k of keys.slice(0, 50)) delete P.data.barTips[k];
+      if (p.type === 'treasure') P.data.treasures[p.target.id] = { tier: det.tier || 1, from: p.sp.name, found: false, seed: p.seed };
+      P.recordScan(p.target, 1);
+      Sfx.play('coins');
+    }
+    if (window.GAME) GAME.waypoint = { id: p.target.id, x: p.target.x, y: p.target.y, r: p.target.r, name: p.target.name };
+    P.save();
+    return `${p.sp.name} tells you about ${p.target.name}. Course marked.`;
+  }
+  function upgradesTab() {
+    const M = Planets.MODS, tier = det.tier || 1;
+    let h = `<h3>🔧 Upgrade Center <span class="muted">Tier ${tier}</span></h3><p class="muted">Permanent mods for your ship and your pilot weapons. This station can install up to level ${tier}. Stations farther from Haven install higher levels and rarer mods.</p>`;
+    for (const [grp, title] of [['ship', '🚀 Ship mods'], ['pilot', '🔫 Pilot weapon mods (all your guns)']]) {
+      h += `<h3>${title}</h3><div class="cards">`;
+      for (const k of Object.keys(M).filter((q) => M[q].group === grp)) {
+        const m = M[k], lv = P.mod(k), maxHere = Math.min(m.max, tier), locked = (m.minTier || 1) > tier, cost = P.modCost(k);
+        h += `<div class="card"><h4>${m.name} <span style="color:#ffd24a">${'★'.repeat(lv)}</span><span style="color:#3a4a6a">${'★'.repeat(m.max - lv)}</span></h4><p>${m.per}${m.max > 1 ? ' per level' : ''}.</p>`
+          + (lv >= m.max ? '<span class="tag">Maxed</span>' : locked ? `<span class="tag">Only Tier ${m.minTier}+ stations</span>` : lv >= maxHere ? `<span class="tag">Level ${lv + 1} needs a Tier ${lv + 1} station</span>` : `<button data-a="mod" data-k="${k}">Install level ${lv + 1} · ${cost.toLocaleString()} cr</button>`) + '</div>';
+      }
+      h += '</div>';
+    }
+    return h;
+  }
+  function stationOverview() {
+    return territoryLine() + `<p>🛰 <b>${planet.name}</b> is a Tier ${det.tier || 1} space station: a crossroads for traders, drifters and worse.</p>
+      <ul><li>🍸 <b>Bar</b>: patrons sell tips about hidden stashes, boss worlds, caves, cities and ruins.</li>
+      <li>🔧 <b>Upgrade Center</b>: permanent ship and pilot weapon mods, up to level ${det.tier || 1} here.</li>
+      <li>Every shop, a market and a mission board. Stock is better the farther you are from Haven.</li></ul>`;
+  }
+
   function civLine() {
     let h = '';
     if (det.civ) {
@@ -247,7 +352,7 @@
 
   function render() {
     const isHome = planet.id === '0:0';
-    const tabs = (isHome ? ['base'] : []).concat(['overview']).concat(det.spaceport ? det.shops.concat(['missions']) : []).concat(['hold']);
+    const tabs = (isHome ? ['base'] : []).concat(['overview']).concat(det.station ? ['bar', 'upgrades'] : []).concat(det.spaceport ? det.shops.concat(['missions']) : []).concat(['hold']);
     const hull = P.hull(), maxHull = P.maxHull(), free = planet.id === '0:0';
     const repair = hull < maxHull ? (det.spaceport
       ? `<button class="big" data-a="repair">Repair hull ${Math.round(hull)}/${maxHull} · ${free ? 'free at Haven' : P.repairCost() + ' cr'}</button>`
@@ -259,21 +364,21 @@
     const oldC = root.querySelector('.content'), oldW = root.querySelector('.ld-wrap');
     const keep = lastTab === tab && !root.classList.contains('hidden') ? { c: oldC ? oldC.scrollTop : 0, w: oldW ? oldW.scrollTop : 0 } : null;
     lastTab = tab;
-    const content = tab === 'base' ? base() : tab === 'overview' ? overview() : tab === 'market' ? market() : tab === 'hold' ? hold() : tab === 'missions' ? missionsTab() : shop(tab);
+    const content = tab === 'base' ? base() : tab === 'overview' ? (det.station ? stationOverview() : overview()) : tab === 'bar' ? barTab() : tab === 'upgrades' ? upgradesTab() : tab === 'market' ? market() : tab === 'hold' ? hold() : tab === 'missions' ? missionsTab() : shop(tab);
     root.innerHTML = `
       <div class="ld-wrap">
         <div class="ld-left">
           <img src="assets/planets/${Planets.art(planet)}.png" alt="">
           <h1>${planet.name}</h1>
           <p class="ptype" style="color:${type.color}">${type.label}</p>
-          <p class="muted">${det.spaceport ? 'Spaceport' : 'Wild landing site'}</p>
+          <p class="muted">${det.station ? `Space station · Tier ${det.tier}` : det.spaceport ? 'Spaceport' : 'Wild landing site'}</p>
           <div class="wallet"><div><label>Credits</label><b>${P.data.credits}</b></div><div><label>Cargo</label><b>${P.cargoUsed()}/${P.cargoCap()}</b></div></div>
           ${repair}
-          ${inv ? '<button class="big go" data-a="tab" data-k="overview">⚔ Choose a side (Overview)</button>' : `<button class="big go" data-a="explore">${missing.length ? '⚠ ' : ''}Explore surface</button>`}
+          ${det.station ? '<p class="muted">🛰 Docked</p>' : inv ? '<button class="big go" data-a="tab" data-k="overview">⚔ Choose a side (Overview)</button>' : `<button class="big go" data-a="explore">${missing.length ? '⚠ ' : ''}Explore surface</button>`}
           <button class="big" data-a="takeoff">Back to the helm (E)</button>
         </div>
         <div class="ld-right">
-          <nav>${tabs.map((t) => `<button data-a="tab" data-k="${t}" class="${t === tab ? 'on' : ''}">${t === 'base' ? '🏠 Home Base' : t === 'overview' ? 'Overview' : t === 'hold' ? 'Hold & Gear' : t === 'missions' ? 'Missions' : SHOPS[t]}</button>`).join('')}</nav>
+          <nav>${tabs.map((t) => `<button data-a="tab" data-k="${t}" class="${t === tab ? 'on' : ''}">${t === 'base' ? '🏠 Home Base' : t === 'overview' ? 'Overview' : t === 'hold' ? 'Hold & Gear' : t === 'missions' ? 'Missions' : t === 'bar' ? '🍸 Bar' : t === 'upgrades' ? '🔧 Upgrades' : SHOPS[t]}</button>`).join('')}</nav>
           <div class="msg">${msg}</div>
           <div class="content">${content}</div>
         </div>
@@ -295,6 +400,12 @@
       const cost = planet.id === '0:0' ? 0 : P.repairCost();
       if (P.data.credits < cost) msg = 'Not enough credits for repairs.';
       else { P.data.credits -= cost; P.setHull(P.maxHull()); P.save(); msg = 'Hull repaired.'; }
+    }
+    if (a === 'tip' || a === 'tipmark') msg = buyTip(k, a === 'tipmark');
+    if (a === 'mod') {
+      const cost = P.modCost(k);
+      if (P.data.credits < cost) msg = 'Not enough credits.';
+      else { P.data.credits -= cost; P.installMod(k); if (window.GAME && GAME.applyShipUpgrades) GAME.applyShipUpgrades(); Sfx.play('buy'); msg = `Installed ${Planets.MODS[k].name} level ${P.mod(k)}.`; }
     }
     if (a === 'accept') {
       const m = Missions.offer(k);

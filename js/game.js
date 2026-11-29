@@ -2084,14 +2084,15 @@
       // painted planet (the disc fills the 128px image)
       const size = r * 2;
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(IMG['art_' + Planets.art(p)], s.x - size / 2, s.y - size / 2, size, size);
+      if (p.station) { ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(time * 0.06); ctx.drawImage(IMG['art_' + Planets.art(p)], -size / 2, -size / 2, size, size); ctx.restore(); } // slowly spinning space station
+      else ctx.drawImage(IMG['art_' + Planets.art(p)], s.x - size / 2, s.y - size / 2, size, size);
       ctx.imageSmoothingEnabled = false;
       // name
       ctx.font = '600 13px "Trebuchet MS", sans-serif';
       ctx.textAlign = 'center';
       const lvl = scanLvl(p);
       ctx.fillStyle = nearest && nearest.planet === p && nearest.dist < 260 ? '#ffffff' : 'rgba(255,255,255,0.55)';
-      ctx.fillText(known(p) ? p.name.toUpperCase() : 'UNKNOWN PLANET', s.x, s.y + r + 26);
+      ctx.fillText(known(p) ? p.name.toUpperCase() : p.station ? 'SPACE STATION' : 'UNKNOWN PLANET', s.x, s.y + r + 26);
       if (Profile.data.wormholes[p.id] || Profile.data.wormholeSeen[p.id]) {
         const l = Profile.data.wormholes[p.id];
         ctx.fillStyle = '#c49bff'; ctx.font = '600 11px "Trebuchet MS", sans-serif';

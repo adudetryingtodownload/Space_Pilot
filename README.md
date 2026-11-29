@@ -499,3 +499,21 @@ There are four new shot types to match: `bolt`, `laser`, `goo` and `orb`.
 **Rare gear (quests and caves only):** Arc Caster, Cryo Rifle, Void Bow, Magma Cannon, Spine Launcher, Personal Shield Belt (+80 HP), Jet Boots (+35% speed), Grav Gloves (+8 pack), Bone Plate Armor (+60 HP) and Quantum Drill (near-instant mining that also cuts Thermal Lance materials). For now these borrow similar icons (ALIAS in `js/icons.js`).
 
 **Code:** data is in `js/planets.js` (SKILLS, SPECIALS and `details().civ` / `.cave`). The gameplay is in `js/surface.js` (buildCity, the trainer/elder panel, enterCave / updateCave / openChest).
+
+## Space stations (`stationDetails` in planets.js, bar & upgrades in landing.js)
+- **Where:** rare orbital stations (type 17, `planet.station`) appear only in empty systems, using their own dice, so no planets change. They start past 4.5k and get more common and better equipped farther out.
+- **Tier:** 1 + floor(distance / 18k), up to 4. Tier 1 stations sit near 4.5–18k, tier 2 near 18–36k, and so on.
+- **Docking:** stations spin slowly in space; you can orbit and dock like a planet. There's no surface, but they have every shop, a market and a mission board.
+- **🍸 Bar:** 3–5 patrons (code-drawn aliens), with new faces every 20 minutes. Buy one a drink for a tip about:
+  - a **hidden stash**: an X on that planet's surface; hold E to dig up credits, rare materials and maybe rare gear or an artifact
+  - a **boss-guarded world**
+  - a **cave**
+  - an **advanced city**
+  - **unlooted ruins**
+
+  Each tip charts the planet and marks your course.
+- **🔧 Upgrade Center:** permanent mods, never lost. Max level = the station's tier. Cost = base × 2^level.
+  - Ship: Overclocked Reactor (fire rate), Hull Armor Weave, Shield Capacitor, Vector Thrusters and Cargo Compressor.
+  - Pilot weapons: Weapon Tuning (damage) and Rapid Chamber (fire rate).
+  - Phase Rounds (every shot pierces) are only sold at tier 3+ stations.
+  - The Barrel Splitter (+1 projectile) is only sold at tier 4 stations.

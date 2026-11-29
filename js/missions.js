@@ -206,7 +206,7 @@
 
   function pickInvasionPlanet(x, y, r, excludeId) {
     const cands = universe.planetsNear(x, y, 15000).filter((p) => {
-      if (p.id === '0:0' || p.id === excludeId) return false;
+      if (p.id === '0:0' || p.id === excludeId || p.station) return false;
       const d = Math.hypot(p.x - x, p.y - y);
       return d > 2500 && !active().some((m) => m.planetId === p.id);
     });

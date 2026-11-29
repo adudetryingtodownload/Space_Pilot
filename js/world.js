@@ -43,7 +43,10 @@
     { key: 'living', label: 'Living World', color: '#ff6a9a', min: 30000 },
     { key: 'shattered', label: 'Shattered World', color: '#a08cff', min: 40000 },
     { key: 'station', label: 'Derelict Station', color: '#b0bccc', min: 15000 },
+    { key: 'spacestation', label: 'Space Station', color: '#ffd27a', min: Infinity }, // 17: orbital stations (never a retype result)
   ];
+  const ST_A = ['Kestrel', 'Meridian', 'Halcyon', 'Corsair', 'Orison', 'Vantage', 'Lantern', 'Bulwark', 'Driftwood', 'Zenith', 'Anchorage', 'Tycho'];
+  const ST_B = ['Station', 'Outpost', 'Waypoint', 'Exchange', 'Port', 'Hub'];
   // about half of all worlds become one of the newer types (own dice, so names/positions never change)
   function retype(p, cx, cy, seed) {
     const r = mulberry32(hash2(cx * 7 + 3, cy * 13 + 5, (seed ^ 0x5bd1e995) + 90210)); r(); r();
@@ -83,6 +86,14 @@
         name: makeName(r),
       });
       retype(planets[planets.length - 1], cx, cy, seed);
+    } else {
+      // empty system: rarely an orbital space station (own dice). Rarer near Haven, better equipped farther out.
+      const rs = mulberry32(hash2(cx * 5 + 1, cy * 11 + 7, (seed ^ 0x2545f491) + 4040)); rs(); rs();
+      const d = Math.hypot((cx + 0.5) * CHUNK, (cy + 0.5) * CHUNK);
+      if (d > 4500 && rs() < Math.min(0.07, 0.016 + d / 900000)) {
+        planets.push({ id: cx + ':' + cy, x: cx * CHUNK + 700 + rs() * (CHUNK - 1400), y: cy * CHUNK + 700 + rs() * (CHUNK - 1400), r: 110, type: 17, station: true,
+          tier: Math.min(4, 1 + Math.floor(d / 18000)), name: ST_A[(rs() * ST_A.length) | 0] + ' ' + ST_B[(rs() * ST_B.length) | 0] });
+      }
     }
     return { cx, cy, planets };
   }

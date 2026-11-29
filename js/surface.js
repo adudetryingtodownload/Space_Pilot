@@ -149,8 +149,9 @@
 
     const city = !inv && !raid && det.civ ? buildCity(det, aliens, cx, cy) : null;
     const caveSite = !inv && det.cave ? placeCave(det, cx, cy, [city, ruins, wormhole, raid]) : null;
+    const treasure = !inv ? placeTreasure(det, planet, cx, cy, [city, ruins, wormhole, raid, caveSite]) : null;
     S = {
-      planet, det, nodes, decor, aliens, ruins, wormhole, threat, raid, city, caveSite, cave: null, panel: null, loot: null, inv: invState, shots: [], spits: [], floats: [], gathered: {}, corpses: [],
+      planet, det, nodes, decor, aliens, ruins, wormhole, threat, raid, city, caveSite, treasure, cave: null, panel: null, loot: null, inv: invState, shots: [], spits: [], floats: [], gathered: {}, corpses: [],
       seen: new Set(), seenRes: new Set(),
       ship: { x: cx, y: cy },
       feat: buildFeatures(planet.type, det, cx, cy),
@@ -469,7 +470,7 @@
       let h = `<h3 style="margin:0 0 4px;color:#7fe8ff">🎓 Trainer of ${c.name}</h3><p style="color:#8b9bc0;margin:0 0 12px">“I can teach you what we know. Skills stay with you forever.” ${c.tier === 'city' ? '(teaches up to level 3)' : '(a town trainer only teaches up to level 2)'}</p>`;
       for (const k of c.skills) {
         const sk = P2.SKILLS[k], lv = P.skill(k), cost = P.skillCost(k), can = lv < max && P.data.credits >= cost;
-        h += `<div style="border:1px solid #2a3a5a;border-radius:10px;padding:10px 12px;margin-bottom:8px"><b>${sk.name}</b> <span style="color:#ffd24a">${'★'.repeat(lv)}${'☆'.repeat(Math.max(0, 3 - lv))}</span><br><span style="color:#8b9bc0">${sk.per} per level</span><br>`
+        h += `<div style="border:1px solid #2a3a5a;border-radius:10px;padding:10px 12px;margin-bottom:8px"><b>${sk.name}</b> <span style="color:#ffd24a">${'★'.repeat(lv)}</span><span style="color:#3a4a6a">${'★'.repeat(Math.max(0, 3 - lv))}</span><br><span style="color:#8b9bc0">${sk.per} per level</span><br>`
           + (lv >= max ? `<span style="color:#5ee08a">${lv >= 3 ? 'Mastered' : 'Learned all this town can teach'}</span>` : `<button data-c="learn" data-k="${k}" style="${can ? BTN_GOLD : BTN};margin-top:6px" ${can ? '' : 'disabled'}>Learn level ${lv + 1} · ${cost.toLocaleString()} cr</button>`) + '</div>';
       }
       h += `<p style="color:#8b9bc0;margin:6px 0 0">Credits: <b style="color:#ffd24a">${P.data.credits.toLocaleString()}</b></p>`;
@@ -543,6 +544,38 @@
     }
     Q[pid] = q; P.save();
     return q;
+  }
+
+
+  // =================== buried treasure (tips bought in station bars) ===================
+  function placeTreasure(det, planet, cx, cy, avoid) {
+    const T = (P.data.treasures || {})[planet.id]; if (!T || T.found) return null;
+    const q = mulberry32(det.surfaceSeed ^ 0x7e45);
+    for (let i = 0; i < 40; i++) {
+      const a = q() * Math.PI * 2, d = 600 + q() * 550, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
+      if (avoid.every((o) => !o || Math.hypot(o.x - x, o.y - y) > 380)) return { x, y, progress: 0, T };
+    }
+    return { x: cx + 700, y: cy, progress: 0, T };
+  }
+  function digTreasure() {
+    const tr = S.treasure, T = tr.T, tier = T.tier || 1, r = mulberry32((T.seed || 7) ^ 0x51ab), parts = [];
+    T.found = true; S.treasure = null;
+    const cr = Math.round((600 + 550 * tier) * (1 + r()) / 10) * 10; P.data.credits += cr; parts.push(`${cr.toLocaleString()} cr`);
+    const rare = ['gold', 'platinum', 'diamonds', 'voidcrystal', 'gravshard', 'darkmatter'][Math.min(5, tier + ((r() * 2) | 0))], n = 3 + ((r() * 3) | 0);
+    const got = P.addPack(rare, n); if (got) parts.push(`${got} ${RESOURCES[rare].name}`); if (got < n) S.nodes.push({ x: tr.x + 40, y: tr.y, res: rare, amount: n - got, seed: 1, dropped: true });
+    const SP = window.Planets.SPECIALS, pool = Object.keys(SP).filter((k) => !P.data.owned[k]);
+    if (pool.length && r() < 0.3 + tier * 0.05) { const k = pool[(r() * pool.length) | 0]; P.data.owned[k] = true; parts.push(`★ ${SP[k].name}`); }
+    if (window.Relics && r() < 0.25 + tier * 0.06) { const x = Relics.add(Relics.roll(Math.min(5, tier + 1), (r() * 1e9) | 0)); parts.push(`${Relics.rarityOf(x).name} artifact: ${x.name}`); }
+    const xp = window.Pilot ? Pilot.gain(60 + tier * 30, 'Dug up a hidden stash', S.planet) : 0;
+    S.pilot.maxHp = P.pilotMaxHp(); P.save(); Sfx.play('coins');
+    S.dialog = { who: `💰 ${T.from ? T.from + "'s tip paid off!" : 'Buried treasure!'}`, text: parts.join(' · '), gift: xp ? `+${xp} XP` : '', t: 8, gold: true };
+    float(tr.x, tr.y - 60, 'Treasure!', '#ffd24a');
+  }
+  function drawTreasure(ctx, X, Y, z) {
+    ctx.strokeStyle = '#b8862a'; ctx.lineWidth = 5 * z; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(X - 16 * z, Y - 10 * z); ctx.lineTo(X + 16 * z, Y + 10 * z); ctx.moveTo(X + 16 * z, Y - 10 * z); ctx.lineTo(X - 16 * z, Y + 10 * z); ctx.stroke();
+    ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2.5 * z; ctx.stroke(); ctx.lineCap = 'butt';
+    for (let i = 0; i < 3; i++) { const a = S.time * 2 + i * 2.1, rr = 26 * z; ctx.fillStyle = `rgba(255,230,140,${0.5 + 0.5 * Math.sin(S.time * 5 + i)})`; ctx.fillRect(X + Math.cos(a) * rr - 2, Y - 10 * z + Math.sin(a) * rr * 0.5 - 2, 4, 4); }
   }
 
   // =================== caves & cave bosses ===================
@@ -727,14 +760,15 @@
     { const dx = aimX - pl.x, dy = aimY - (pl.y - 47); pl.aimR = Math.atan2(dy, Math.abs(dx) || 1); } // aim angle in a right-facing frame (crew.js)
     pl.cd -= dt; pl.shootT -= dt;
     if ((mouse.down || keys.has(' ')) && pl.cd <= 0) {
-      const w = P.weapon();
-      pl.cd = w.cooldown; pl.shootT = 0.25;
+      const w0 = P.weapon(), split = P.mod('splitter') > 0; // station Upgrade Center mods
+      const w = Object.assign({}, w0, { pellets: w0.pellets + (split ? 1 : 0), spread: w0.spread || (split ? 0.18 : 0), pierce: w0.pierce || P.mod('phase') > 0 });
+      pl.cd = w.cooldown / (1 + 0.1 * P.mod('chamber')); pl.shootT = 0.25;
       Sfx.play(w.splash ? 'lob' : w.pellets > 1 ? 'shotgun' : w.pierce && w.damage >= 6 ? 'sniper' : 'pew');
       const base = Math.atan2(aimY - (pl.y - 47), aimX - pl.x);
       for (let i = 0; i < w.pellets; i++) {
         const a = base + (w.pellets > 1 ? (i / (w.pellets - 1) - 0.5) * w.spread : 0);
         const jitter = w.spread && w.pellets === 1 ? (Math.random() - 0.5) * w.spread : 0;
-        S.shots.push({ x: pl.x + pl.face * 4 + Math.cos(base) * 34, y: pl.y - 47 + Math.sin(base) * 34, vx: Math.cos(a + jitter) * w.speed, vy: Math.sin(a + jitter) * w.speed, life: 0.9, dmg: w.damage * (window.Relics ? Relics.mult('pilotDmg') : 1) * (1 + 0.15 * P.skill('marksman')),
+        S.shots.push({ x: pl.x + pl.face * 4 + Math.cos(base) * 34, y: pl.y - 47 + Math.sin(base) * 34, vx: Math.cos(a + jitter) * w.speed, vy: Math.sin(a + jitter) * w.speed, life: 0.9, dmg: w.damage * (window.Relics ? Relics.mult('pilotDmg') : 1) * (1 + 0.15 * P.skill('marksman')) * (1 + 0.12 * P.mod('tuning')),
           pierce: w.pierce, splash: w.splash, color: w.color, hit: w.pierce ? new Set() : null });
       }
     }
@@ -765,10 +799,13 @@
     } else if (S.ruins && !S.ruins.done) S.ruins.progress = Math.max(0, S.ruins.progress - dt * 0.2);
     if (ePressed && S.caveSite && !nearShip && Math.hypot(pl.x - S.caveSite.x, pl.y - S.caveSite.y) < 100) { enterCave(); return; }
     if (ePressed && S.cave && Math.hypot(pl.x - S.cave.entry.x, pl.y - S.cave.entry.y) < 100) { exitCave(); return; }
+    const nearTreasure = S.treasure && Math.hypot(pl.x - S.treasure.x, pl.y - S.treasure.y) < 90;
+    if (eDown && nearTreasure) { S.treasure.progress += dt / 2.5; Sfx.play('dig', S.treasure); if (S.treasure.progress >= 1) digTreasure(); }
+    else if (S.treasure) S.treasure.progress = Math.max(0, S.treasure.progress - dt * 0.4);
     const npcNear = S.aliens.find((a) => a.npc && Math.hypot(pl.x - a.x, pl.y - a.y) < 80);
     if (ePressed && npcNear) { openPanel(npcNear.npc); return; }
     if (ePressed && friend) talk(friend);
-    if (eDown && node && !nearShip && !friend && !nearRuins && !nearVault) {
+    if (eDown && node && !nearShip && !friend && !nearRuins && !nearVault && !nearTreasure) {
       if (!node.dropped && !P.canHarvest(node.res)) { if (ePressed) float(node.x, node.y - 30, RESOURCES[node.res].tool === 'lance' ? 'Needs a Thermal Lance' : 'Needs a Mining Drill', '#ff9a7a'); }
       else {
         const drillRes = RESOURCES[node.res].tool === 'drill' || RESOURCES[node.res].tool === 'lance';
@@ -1052,6 +1089,7 @@
     drawFeatures(ctx, sx, sy, zoom, W, H, onScreen);
     if (S.city && onScreen(S.city.x, S.city.y, S.city.R * zoom + 120)) drawCityGround(ctx, sx, sy, zoom);
     if (S.cave) drawCaveWorld(ctx, sx, sy, zoom, W, H);
+    if (S.treasure && onScreen(S.treasure.x, S.treasure.y, 60)) drawTreasure(ctx, sx(S.treasure.x), sy(S.treasure.y), zoom);
     if (S.caveSite && onScreen(S.caveSite.x, S.caveSite.y, 160)) drawCaveMouth(ctx, sx(S.caveSite.x), sy(S.caveSite.y), zoom);
 
     // decor
@@ -1420,6 +1458,7 @@
       ctx.fillStyle = '#c49bff'; ctx.fillRect(sx(S.wormhole.x) - 50, sy(S.wormhole.y) - 89 * z, 100 * S.wormhole.progress, 6);
       return;
     }
+    if (S.treasure && Math.hypot(pl.x - S.treasure.x, pl.y - S.treasure.y) < 90) { const T = S.treasure; label(sx(T.x), sy(T.y) - 44 * z, '[Hold E] Dig up the stash', '#ffd24a'); ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(sx(T.x) - 50, sy(T.y) - 38 * z, 100, 6); ctx.fillStyle = '#ffd24a'; ctx.fillRect(sx(T.x) - 50, sy(T.y) - 38 * z, 100 * T.progress, 6); return; }
     if (S.caveSite && Math.hypot(pl.x - S.caveSite.x, pl.y - S.caveSite.y) < 100) { label(sx(S.caveSite.x), sy(S.caveSite.y) - 112 * z, P.data.cavesCleared[S.planet.id] ? `[E] Enter the ${S.caveSite.name} (cleared)` : `[E] Enter the ${S.caveSite.name}  ${'☠'.repeat(S.caveSite.diff)}`, '#ffb08a'); return; }
     if (S.cave && Math.hypot(pl.x - S.cave.entry.x, pl.y - S.cave.entry.y) < 100) { label(sx(S.cave.entry.x), sy(S.cave.entry.y) - 60 * z, '[E] Leave the cave', '#fff0c8'); return; }
     if (S.cave && S.cave.chest && !S.cave.opened && Math.hypot(pl.x - S.cave.chest.x, pl.y - S.cave.chest.y) < 80) { label(sx(S.cave.chest.x), sy(S.cave.chest.y) - 60 * z, '[E] Open the hoard', '#ffd24a'); return; }
@@ -1484,7 +1523,8 @@
     let ly = 138;
     if (S.loot) { ctx.fillStyle = '#ffd24a'; ctx.font = '600 12px "Trebuchet MS", sans-serif'; ctx.fillText('Carrying: ' + S.loot.name + ' — return to ship!', 28, ly); ly += 20; }
     if (S.cave) { ctx.font = '600 12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#ffb08a'; ctx.fillText(S.cave.boss ? `🕳 ${S.cave.name}: find and slay its lord` : S.cave.chest && !S.cave.opened ? '🕳 The hoard awaits: open it!' : `🕳 ${S.cave.name}: head for the light to leave`, 28, ly); ly += 20; }
-    else if (S.city) { ctx.font = '600 12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#7fe8ff'; ctx.fillText(`${S.city.tier === 'city' ? '🏙' : '🏘'} ${S.city.name}: trainer & elder in the plaza (on radar)`, 28, ly); ly += 20; }
+    if (!S.cave && S.treasure) { ctx.font = '600 12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#ffd24a'; ctx.fillText('💰 A tip says a stash is buried here: look for the X (on radar)', 28, ly); ly += 20; }
+    if (S.cave) {} else if (S.city) { ctx.font = '600 12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#7fe8ff'; ctx.fillText(`${S.city.tier === 'city' ? '🏙' : '🏘'} ${S.city.name}: trainer & elder in the plaza (on radar)`, 28, ly); ly += 20; }
     if (S.raid) { ctx.font = '600 12px "Trebuchet MS", sans-serif'; ctx.fillStyle = S.raid.done ? '#ffd24a' : '#ff9a7a'; ctx.fillText(S.raid.done ? '🏴 Artifact recovered — return to your ship!' : S.raid.cleared ? '🏴 Outpost cleared — crack the vault (hold E)' : `🏴 Raid: ${S.raid.left} of ${S.raid.total} defenders left`, 28, ly); ly += 20; }
     if (S.inv) {
       ctx.font = '600 12px "Trebuchet MS", sans-serif';
@@ -1532,7 +1572,7 @@
         ctx.fillStyle = S.ruins.unique ? '#ffd24a' : '#e0b0ff'; ctx.fillRect(-4, -4, 8, 8); ctx.restore();
       }
     }
-    for (const [o, col] of [[S.city, '#7fe8ff'], [S.caveSite, '#ffb08a']]) { if (!o) continue; let ox = (o.x - pl.x) * k, oy = (o.y - pl.y) * k; const od = Math.hypot(ox, oy); if (od > R - 6) { ox *= (R - 6) / od; oy *= (R - 6) / od; } ctx.fillStyle = col; ctx.beginPath(); if (o === S.city) ctx.arc(cx + ox, cy + oy, 5, 0, Math.PI * 2); else { ctx.moveTo(cx + ox, cy + oy - 6); ctx.lineTo(cx + ox + 6, cy + oy + 5); ctx.lineTo(cx + ox - 6, cy + oy + 5); } ctx.fill(); }
+    for (const [o, col] of [[S.city, '#7fe8ff'], [S.caveSite, '#ffb08a'], [S.treasure, '#ffd24a']]) { if (!o) continue; let ox = (o.x - pl.x) * k, oy = (o.y - pl.y) * k; const od = Math.hypot(ox, oy); if (od > R - 6) { ox *= (R - 6) / od; oy *= (R - 6) / od; } ctx.fillStyle = col; ctx.beginPath(); if (o === S.city) ctx.arc(cx + ox, cy + oy, 5, 0, Math.PI * 2); else { ctx.moveTo(cx + ox, cy + oy - 6); ctx.lineTo(cx + ox + 6, cy + oy + 5); ctx.lineTo(cx + ox - 6, cy + oy + 5); } ctx.fill(); }
     if (S.raid) { let bx2 = (S.raid.x - pl.x) * k, by2 = (S.raid.y - pl.y) * k; const bd = Math.hypot(bx2, by2); if (bd > R - 6) { bx2 *= (R - 6) / bd; by2 *= (R - 6) / bd; } ctx.fillStyle = S.raid.f.color; ctx.fillRect(cx + bx2 - 5, cy + by2 - 5, 10, 10); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(cx + bx2 - 5, cy + by2 - 5, 10, 10); }
     if (S.inv) {
       let vx2 = (S.inv.village.x - pl.x) * k, vy2 = (S.inv.village.y - pl.y) * k; const vd = Math.hypot(vx2, vy2);

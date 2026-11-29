@@ -407,6 +407,31 @@
     return sp;
   }
 
+  // ---------------- space stations ----------------
+  function stationDetails(planet, seed) {
+    const r = mulberry32(hash2(planet.x | 0, planet.y | 0, seed + 8181)), tier = planet.tier || 1, prices = {};
+    for (const k of Object.keys(RESOURCES)) {
+      const R = RESOURCES[k], made = ECONOMIES.hub.produces.includes(k) || (tier >= 3 && ['electronics', 'robotics', 'fusioncells'].includes(k));
+      prices[k] = R.good ? { sell: Math.round(R.base * (made ? 0.55 : 0.95 + r() * 0.3)), buy: made ? Math.round(R.base * (0.75 + r() * 0.1)) : null }
+        : { sell: Math.max(1, Math.round(R.base * (1.0 + r() * 0.35))), buy: null };
+    }
+    return { station: true, tier, spaceport: true, shops: ['market', 'shipyard', 'outfitter', 'armory', 'tools'], priceMod: 0.95 + r() * 0.15, economy: 'hub',
+      temp: 21, air: 'Pressurized', grav: 1, hazards: [], gearNeeded: [], resources: [], prices, aliens: [], ruins: null, guardian: null, boss: null, civ: null, cave: null,
+      distFromHome: Math.hypot(planet.x, planet.y), surfaceSeed: hash2(planet.x | 0, planet.y | 0, seed + 777) };
+  }
+  // Upgrade Center mods (space stations only). Max level = the station's tier (and the mod's own max).
+  const MODS = {
+    reactor:    { group: 'ship', name: 'Overclocked Reactor', per: 'Ship guns fire 8% faster', base: 2500, max: 4 },
+    weave:      { group: 'ship', name: 'Hull Armor Weave', per: '+12% max hull', base: 2000, max: 4 },
+    capacitor:  { group: 'ship', name: 'Shield Capacitor', per: '+15% shield strength', base: 2200, max: 4 },
+    vector:     { group: 'ship', name: 'Vector Thrusters', per: '+6% thrust and top speed', base: 1800, max: 4 },
+    compressor: { group: 'ship', name: 'Cargo Compressor', per: '+25 ship hold space', base: 1500, max: 4 },
+    tuning:     { group: 'pilot', name: 'Weapon Tuning', per: '+12% pilot weapon damage', base: 2400, max: 4 },
+    chamber:    { group: 'pilot', name: 'Rapid Chamber', per: 'Pilot weapons fire 10% faster', base: 2400, max: 4 },
+    phase:      { group: 'pilot', name: 'Phase Rounds', per: 'Every pilot shot pierces through creatures', base: 12000, max: 1, minTier: 3 },
+    splitter:   { group: 'pilot', name: 'Barrel Splitter', per: 'Every pilot weapon fires one extra projectile', base: 16000, max: 1, minTier: 4 },
+  };
+
   // ---------------- civilizations, trainers, caves ----------------
   const CIV_KINDS = ['greenman', 'reptoid', 'mantis', 'cyclops'];
   const CITY_WORDS = ['Spire', 'Citadel', 'Arcology', 'Haven', 'Prime', 'Concord', 'Bastion'];
@@ -462,7 +487,7 @@
   const BOSS_NAMES = ['Vorrak', 'Seraph of Ash', 'Kel-Tharos', 'The Leviathan', 'Undertow', 'Grief Engine', 'Mother Swarm', 'Blackwake', 'Iron Choir', 'Oblivion Gate', 'Hollow Crown', 'Thornheart'];
   function planetBoss(planet, seed, home) {
     const dist = Math.hypot(planet.x, planet.y);
-    if (home || dist < 3500) return null;
+    if (home || planet.station || dist < 3500) return null;
     const r = mulberry32(hash2(planet.x | 0, planet.y | 0, seed + 3131));
     if (r() > Math.min(0.2, 0.07 + dist / 250000)) return null;
     const tier = dist < 15000 ? 1 : dist < 40000 ? 2 : dist < 80000 ? 3 : 4;
@@ -484,6 +509,7 @@
   function details(planet, seed) {
     const key = planet.id;
     if (cache.has(key)) return cache.get(key);
+    if (planet.station) { const d = stationDetails(planet, seed); cache.set(key, d); return d; }
     const r = mulberry32(hash2(planet.x | 0, planet.y | 0, seed + 4242));
     const t = planet.type, home = planet.id === '0:0';
 
@@ -628,7 +654,7 @@
     ['Moon', 'Mercury', 'Mars'],      // barren
     ['Earth', 'Terrestrial'],         // terran
     ['Lava', 'Magma'], ['Glacier', 'Frost'], ['Jungle', 'Canopy'], ['Prism'], ['Tempest', 'Cyclone'], ['Irradiated'],
-    ['Mycelia'], ['Ruinworld'], ['Livingworld'], ['Shattered'], ['Station'],
+    ['Mycelia'], ['Ruinworld'], ['Livingworld'], ['Shattered'], ['Station'], ['SpaceStation'],
   ];
   const ART_NAMES = [...new Set(ART.flat())];
   function art(planet) {
@@ -655,5 +681,5 @@
     return null;
   }
 
-  return { SKILLS, SPECIALS, CIV_KINDS, hasWormhole, wormholeTarget, RESOURCES, HAZARDS, ITEMS, SHOPS, FOUND, UNIQUES, details, rollLoot, getUniqueSites, uniqueSiteList, stockFor, ECONOMIES, threat, THREAT_NAMES, makeSpecies: alienSpecies, ALIEN_KINDS, BOSS_FACTIONS, art, ART_NAMES };
+  return { MODS, SKILLS, SPECIALS, CIV_KINDS, hasWormhole, wormholeTarget, RESOURCES, HAZARDS, ITEMS, SHOPS, FOUND, UNIQUES, details, rollLoot, getUniqueSites, uniqueSiteList, stockFor, ECONOMIES, threat, THREAT_NAMES, makeSpecies: alienSpecies, ALIEN_KINDS, BOSS_FACTIONS, art, ART_NAMES };
 });

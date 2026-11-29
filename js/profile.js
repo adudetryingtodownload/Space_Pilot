@@ -115,6 +115,9 @@
       skills: {},       // trainer skills: key -> level (never lost)
       cityQuests: {},   // city planet id -> elder quest
       cavesCleared: {}, // planet id -> true once its cave boss is dead
+      mods: {},         // Upgrade Center mods (space stations): key -> level (never lost)
+      treasures: {},    // planet id -> { value, from, found } (tips bought in station bars)
+      barTips: {},      // bar tips already bought
     };
   }
   function load() {
@@ -149,12 +152,12 @@
     // astronaut look + companion (older saves get the defaults)
     look() { const m = data.meta; if (!m.look) m.look = { suit: 'pathfinder', color: 0, pet: 'pup', petColor: 0 }; return m.look; },
     setLook(o) { Object.assign(P.look(), o); save(); },
-    shieldMax() { return Math.round([0, 40, 70, 100, 135, 175, 220][data.ship.shield || 0] * (window.Pilot ? Pilot.shieldMult() : 1) * (window.Relics ? Relics.mult('shield') : 1)); },
+    shieldMax() { return Math.round([0, 40, 70, 100, 135, 175, 220][data.ship.shield || 0] * (window.Pilot ? Pilot.shieldMult() : 1) * (window.Relics ? Relics.mult('shield') : 1) * (1 + 0.15 * P.mod('capacitor'))); },
     pointDefense() { return [0, 0.25, 0.45, 0.58, 0.68][data.ship.pointdef || 0]; },
     fuelCap() { return 3 + 3 * (data.ship.fueltank || 0) + (window.Pilot ? Pilot.fuelBonus() : 0); },
     warpRange() { return [0, 50000, 120000, 250000][data.ship.warpdrive || 0]; },
     // ship gun cooldown multiplier: cannon upgrades (15%/lvl to 3, then 7%), ship model, pilot perks
-    fireRateMult() { const c = data.ship.cannons || 0; return Math.pow(0.85, Math.min(3, c)) * Math.pow(0.93, Math.max(0, c - 3)) * P.model().fire * (window.Pilot ? Pilot.fireMult() : 1) / (window.Relics ? Relics.mult('fire') : 1) / (1 + 0.08 * P.skill('gunnery')); },
+    fireRateMult() { const c = data.ship.cannons || 0; return Math.pow(0.85, Math.min(3, c)) * Math.pow(0.93, Math.max(0, c - 3)) * P.model().fire * (window.Pilot ? Pilot.fireMult() : 1) / (window.Relics ? Relics.mult('fire') : 1) / (1 + 0.08 * P.skill('gunnery')) / (1 + 0.08 * P.mod('reactor')); },
 
     // ----- home base: the save point -----
     saveHome() { data.homeSave = clone(Object.fromEntries(SNAP_KEYS.map((k) => [k, data[k]]))); save(); },
@@ -211,7 +214,7 @@
     addKill(faction) { data.kills[faction] = (data.kills[faction] || 0) + 1; save(); },
 
     // ----- ship hull -----
-    maxHull() { return Math.round((Math.max(40, 100 + P.model().hull) + 30 * data.ship.hull + (data.owned.hullcrystal ? 50 : 0)) * (window.Pilot ? Pilot.hullMult() : 1) * (window.Relics ? Relics.mult('hull') : 1)); },
+    maxHull() { return Math.round((Math.max(40, 100 + P.model().hull) + 30 * data.ship.hull + (data.owned.hullcrystal ? 50 : 0)) * (window.Pilot ? Pilot.hullMult() : 1) * (window.Relics ? Relics.mult('hull') : 1) * (1 + 0.12 * P.mod('weave'))); },
     hull() { return data.hull == null ? P.maxHull() : Math.min(data.hull, P.maxHull()); },
     setHull(v) { data.hull = Math.max(0, Math.min(P.maxHull(), v)); },
     repairCost() { return Math.ceil((P.maxHull() - P.hull()) * 1.5); },
@@ -240,7 +243,7 @@
     prepareGalaxy(n, seed) {
       const d = readSlot(n); if (!d || !d.meta) return false;
       seed = seed | 0; if ((d.meta.seed | 0) === seed) return true;
-      const KEYS = ['known', 'looted', 'uniques', 'wormholes', 'wormholeSeen', 'mined', 'bossesDefeated', 'missions', 'leads', 'standing', 'warlords', 'cityQuests', 'cavesCleared'];
+      const KEYS = ['known', 'looted', 'uniques', 'wormholes', 'wormholeSeen', 'mined', 'bossesDefeated', 'missions', 'leads', 'standing', 'warlords', 'cityQuests', 'cavesCleared', 'treasures', 'barTips'];
       const blank = { missions: [], leads: [] };
       d.galaxies = d.galaxies || {};
       if (d.meta.homeSeed == null) d.meta.homeSeed = d.meta.seed;
@@ -276,7 +279,7 @@
     reset() { data = fresh(); save(); },
 
     // ----- cargo -----
-    cargoCap() { return Math.max(20, 60 + P.model().cargo) + 40 * data.ship.cargo + (window.Pilot ? Pilot.cargoBonus() : 0) + (window.Relics ? Relics.bonus('cargo') : 0); },
+    cargoCap() { return Math.max(20, 60 + P.model().cargo) + 40 * data.ship.cargo + (window.Pilot ? Pilot.cargoBonus() : 0) + (window.Relics ? Relics.bonus('cargo') : 0) + 25 * P.mod('compressor'); },
     // the pilot's pack: what your astronaut carries on foot. Load it into the ship to make room.
     packCap() { return 8 + 6 * (data.ship.pack || 0) + (data.owned.gravgloves ? 8 : 0); },
     packUsed() { return Object.values(data.pack).reduce((a, b) => a + b, 0); },
@@ -317,6 +320,9 @@
     has(k) { return k === 'blaster' || !!data.owned[k]; },
     drillLevel() { return data.owned.quantumdrill ? 3 : data.owned.plasma ? 2 : data.owned.drill ? 1 : 0; },
     skill(k) { return (data.skills && data.skills[k]) || 0; },
+    mod(k) { return (data.mods && data.mods[k]) || 0; },
+    modCost(k) { return Math.round(window.Planets.MODS[k].base * Math.pow(2, P.mod(k))); },
+    installMod(k) { data.mods = data.mods || {}; data.mods[k] = (data.mods[k] || 0) + 1; save(); },
     learnSkill(k) { data.skills = data.skills || {}; data.skills[k] = (data.skills[k] || 0) + 1; save(); },
     skillCost(k) { return Math.round(1500 * Math.pow(2.5, P.skill(k))); },
     canHarvest(resKey) { const t = RESOURCES[resKey].tool; return t === 'hand' || (t === 'lance' ? !!(data.owned.thermallance || data.owned.quantumdrill) : P.drillLevel() > 0); },
@@ -459,8 +465,8 @@
       const s = data.ship;
       const boost = (data.owned.enginecore ? 1.25 : 1) * (data.owned.leviathan ? 1.5 : 1);
       return {
-        thrust: base.thrust * upg(s.engine) * boost * P.model().speed * (window.Pilot ? Pilot.speedMult() : 1) * (window.Relics ? Relics.mult('speed') : 1),
-        maxSpeed: base.maxSpeed * upg(s.engine) * boost * P.model().speed * (window.Pilot ? Pilot.speedMult() : 1) * (window.Relics ? Relics.mult('speed') : 1),
+        thrust: base.thrust * upg(s.engine) * boost * P.model().speed * (window.Pilot ? Pilot.speedMult() : 1) * (window.Relics ? Relics.mult('speed') : 1) * (1 + 0.06 * P.mod('vector')),
+        maxSpeed: base.maxSpeed * upg(s.engine) * boost * P.model().speed * (window.Pilot ? Pilot.speedMult() : 1) * (window.Relics ? Relics.mult('speed') : 1) * (1 + 0.06 * P.mod('vector')),
         turnRate: base.turnRate * upg(s.thrusters) * P.model().turn,
         fireCooldown: base.fireCooldown * P.fireRateMult(),
         hp: base.hp + 2 * s.hull + (data.owned.hullcrystal ? 3 : 0),
